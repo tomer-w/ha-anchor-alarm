@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+import itertools
 import logging
 import re
 
@@ -24,40 +25,81 @@ from custom_components.anchor_alarm.geometry import destination
 from .conftest import LAT, LON, TRACKER, FakeClock, set_fix, setup_boat
 
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+_LAT_KEY = re.compile(r"(?:^|_)lat(?:itude)?(?:$|_)", re.IGNORECASE)
+_LON_KEY = re.compile(r"(?:^|_)(?:lon|lng|longitude)(?:$|_)", re.IGNORECASE)
 
 
-def _numbers(data) -> list[float]:
-    """Every number in a structure, including numbers inside strings."""
-    if isinstance(data, bool):
+def _close(a: float, b: float) -> bool:
+    return abs(a - b) < 1e-7
+
+
+def _scalars(value) -> list[float]:
+    """Numbers in a scalar value, including numbers written inside a string."""
+    if isinstance(value, bool):
         return []
-    if isinstance(data, (int, float)):
-        return [float(data)]
-    if isinstance(data, dict):
-        return [n for key, value in data.items() for n in _numbers(key) + _numbers(value)]
-    if isinstance(data, (list, tuple, set)):
-        return [n for item in data for n in _numbers(item)]
-    if isinstance(data, str):
-        return [float(m) for m in _NUMBER.findall(data)]
+    if isinstance(value, (int, float)):
+        return [float(value)]
+    if isinstance(value, str):
+        return [float(m) for m in _NUMBER.findall(value)]
     return []
+
+
+def _adjacent(numbers: list[float], lat: float, lon: float) -> bool:
+    return any(_close(a, lat) and _close(b, lon) for a, b in itertools.pairwise(numbers))
+
+
+def _position_leaks(data, lat: float, lon: float) -> list[str]:
+    """Places where ``(lat, lon)`` appears together as a position, with a path for the message."""
+    found: list[str] = []
+
+    def walk(node, path: str) -> None:
+        if isinstance(node, dict):
+            lat_hit = any(
+                isinstance(k, str) and _LAT_KEY.search(k) and any(_close(n, lat) for n in _scalars(v))
+                for k, v in node.items()
+            )
+            lon_hit = any(
+                isinstance(k, str) and _LON_KEY.search(k) and any(_close(n, lon) for n in _scalars(v))
+                for k, v in node.items()
+            )
+            if lat_hit and lon_hit:
+                found.append(path or "<root>")
+            for k, v in node.items():
+                walk(v, f"{path}.{k}")
+        elif isinstance(node, (list, tuple)):
+            if _adjacent([n for item in node for n in _scalars(item)], lat, lon):
+                found.append(path or "<root>")
+            for i, item in enumerate(node):
+                walk(item, f"{path}[{i}]")
+        elif isinstance(node, str) and _adjacent(_scalars(node), lat, lon):
+            found.append(path or "<root>")
+
+    walk(data, "")
+    return found
+
+
+def _all_numbers(data) -> list[float]:
+    if isinstance(data, dict):
+        return [n for k, v in data.items() for n in _all_numbers(k) + _all_numbers(v)]
+    if isinstance(data, (list, tuple, set)):
+        return [n for item in data for n in _all_numbers(item)]
+    return _scalars(data)
 
 
 def assert_no_position(data, *positions: tuple[float, float]) -> None:
     """Fail if a position leaks into ``data``.
 
-    A position leaks when both its latitude and longitude appear (to about 1 cm), or when either
-    coordinate with distinctive decimals appears on its own. Round values such as 36.0 alone are
-    not treated as leaks, since distances and angles can share them.
+    A latitude and longitude count as a position only when they belong together: lat/lon-named
+    fields of the same dict, adjacent items of a list, or adjacent numbers in one string. Unrelated
+    numbers elsewhere (a 36.0 m distance, a -5.0 degree angle) don't count. A coordinate with
+    distinctive decimals is a leak wherever it appears, even on its own.
     """
-    numbers = _numbers(data)
-
-    def present(value: float) -> bool:
-        return any(abs(n - value) < 1e-7 for n in numbers)
-
+    numbers = _all_numbers(data)
     for lat, lon in positions:
-        assert not (present(lat) and present(lon)), (lat, lon)
+        assert not _position_leaks(data, lat, lon), ((lat, lon), _position_leaks(data, lat, lon))
         for value in (lat, lon):
             if abs(value - round(value, 2)) > 1e-6:
-                assert not present(value), value
+                assert not any(_close(n, value) for n in numbers), value
 
 
 def eid(hass: HomeAssistant, platform: str, key: str, entry) -> str:
