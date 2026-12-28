@@ -62,6 +62,15 @@ If you pressed **Drop anchor** late, for example after backing down, select **Fi
 
 The slider reaches back at most 2 hours, and never past your previous **Lift anchor**. Positions are kept in memory only while Home Assistant runs, so a restart since the drop removes the track before it, and the panel says so. Automations can use `anchor_alarm.fix_drop` with either `time` or `minutes_earlier` (relative to the current drop time).
 
+### Slow drag and swing-centre warnings
+
+While Anchored, two warnings look for an anchor that is moving before the boat reaches the alarm circle. Both are warnings only: they notify once when they start, never raise a critical alarm, and never change the alarm radius.
+
+- **Drag trend** (DRAG?) turns on when the distance from the anchor to the bow has risen steadily over the last 12 minutes: by at least 12 m, at least 1.5 cm/s (0.9 m/min) on average, and outward in each third of that window. A single gust or a swing after a wind shift doesn't trigger it. It needs 11 minutes of track without a GPS gap; across a gap it keeps its current state. It turns off after the condition has been false for 3 minutes. The `slope_cm_per_min`, `rise_m` and `window_min` attributes show the current trend.
+- **Swing centre drift** (DRIFT?) fits a circle to the last hour of track once a minute. The first good fit after **Anchor set** becomes the baseline, which stays fixed for the session. The warning turns on after 15 good fits in a row with the centre at least 10 m from the baseline, and off once it stays within 7 m for 3 minutes. Because it uses an hour of track, it typically warns about an hour after the centre starts to move. A fit is "not assessable" (never zero drift) when the boat isn't swinging enough to show its circle; the `status` attribute says so, and the `drift_m` and `drift_bearing` attributes show the latest good fit. While it is on, the map draws the baseline and the current centre.
+
+Moving the anchor (**Fix anchor position** or `anchor_alarm.set_anchor`) and a new **Anchor set** restart both. The trend is rebuilt from the stored track after a Home Assistant restart, and the baseline is kept.
+
 ## Dashboards
 
 After installing or updating, hard-reload the browser first (**Ctrl+Shift+R**, or **Cmd+Shift+R** on Mac; in the Companion app, **Settings → Companion app → Debugging → Reset frontend cache**). Then open [**Settings → Dashboards**](https://my.home-assistant.io/redirect/lovelace_dashboards/) and select **Add dashboard → Community dashboards → Anchor Watch**. The name (**Anchor Watch**, in your language) and icon (`mdi:anchor`) are filled in, so select **Create**. The generated dashboard gives each configured boat a view with watch controls, alerts, and the **Anchor zone map**. The map shows the effective zone and can switch between the track and heatmap and between map layers. The dashboard is not created automatically. Use **Take control** in the dashboard editor if you want to maintain your own layout.
@@ -98,6 +107,8 @@ These values are built in and cannot be changed:
 - Drag: speed over ground above 1.2 kn.
 - Apparent wind angle: more than 60° off the bow.
 - Wind shift: true wind direction more than 45° from the direction at Anchor set (or the last re-baseline).
+- Drag trend: at least 12 m and 1.5 cm/s outward over 12 minutes; clears after 3 minutes.
+- Swing centre drift: 15 one-minute fits over the last hour at least 10 m from the baseline; clears below 7 m for 3 minutes.
 - The wind checks run only in Anchored mode and need at least 5 kn of wind; the wind-shaped sector also needs 5 kn. In **Follow wind** mode the sector follows the wind direction smoothed over 2 minutes.
 - Marina mode uses a 15 m radius unless you set a radius override.
 - The inner safe radius of a wind-shaped zone is always automatic.
@@ -148,6 +159,7 @@ AIS integrations write many position updates. To keep your database small, exclu
 - **Keep an independent backup alarm**, such as a chartplotter or a standalone anchor-alarm app, and keep a proper watch in bad conditions.
 - **Alarms are only as good as the GPS feed.** A slow or noisy tracker delays alarms or causes false ones. A confirmed position alarm clears only after two fresh fixes over at least five seconds, each at least 5 m (or the reported GPS accuracy, if larger) inside the boundary.
 - **Rode is an estimate** from the drop and set positions and depth, not a measurement of chain paid out.
+- **Swing centre drift has a fixed baseline.** In a tidal anchorage, where the current can move the boat's swing between tides, **Swing centre drift** can turn on without the anchor moving. Check the anchor, then use **Fix anchor position** or `anchor_alarm.set_anchor` to start a new baseline.
 - **AIS shows only boats that transmit.** Many small boats have no AIS, or only a receiver, so an empty AIS map does not mean the anchorage is clear. Swing circles are estimates and the AIS warnings are advisory; they are not a collision-avoidance system.
 
 ## Simulator
@@ -159,7 +171,7 @@ Use a dedicated **Test Boat** to practice the drop/set workflow, check alerts, o
 3. Scenarios drive that boat automatically when it is the only one using the simulator's tracker. If several boats use it, choose one as the **Test watch** in the simulator's **Configure** options. Every scenario refuses to start without such a watch.
 4. Hard-reload the browser (**Ctrl+Shift+R**, or **Cmd+Shift+R** on Mac), then open [**Settings → Dashboards**](https://my.home-assistant.io/redirect/lovelace_dashboards/) and add **Anchor Alarm Simulator** from the **Community dashboards** picker; its name and icon are filled in. Choose a scenario and speed (1×, 10×, or 60×), then press **Start scenario**.
 
-Try calm swing, wind shift, slow or fast drag, GPS dropout, GPS noise and jumps, drop and set, marina drift, or a late Drop (practice **Fix anchor position**). With AIS turned on for the test boat, the AIS scenarios add synthetic vessels (MMSIs from 999000001, named **SIM ALPHA**, **SIM BRAVO** and so on): a quiet anchorage, a neighbour that drags toward you after 27 minutes, a boat passing 15 m away, targets that go silent, and a crowded anchorage with 200 targets. They run in real time, because AIS freshness follows the clock. Faster playback speeds up simulated motion, not the watch's confirmation or staleness timers. For manual testing, use the sliders, nudge buttons, GPS-off and heading-off switches, or the `anchor_alarm_sim.sim_set_position`, `anchor_alarm_sim.sim_move`, `anchor_alarm_sim.sim_set_sensor`, `anchor_alarm_sim.sim_run_scenario`, and `anchor_alarm_sim.sim_stop` actions.
+Try calm swing, wind shift, slow or fast drag, GPS dropout, GPS noise and jumps, drop and set, marina drift, a late Drop (practice **Fix anchor position**), a slow drag inside the circle (**Drag trend**), a swing centre that moves 15 m (**Swing centre drift**, about 2 hours in real time), or 48 hours of GPS wander that must raise neither (use 60×). With AIS turned on for the test boat, the AIS scenarios add synthetic vessels (MMSIs from 999000001, named **SIM ALPHA**, **SIM BRAVO** and so on): a quiet anchorage, a neighbour that drags toward you after 27 minutes, a boat passing 15 m away, targets that go silent, and a crowded anchorage with 200 targets. They run in real time, because AIS freshness follows the clock. Faster playback speeds up simulated motion, not the watch's confirmation or staleness timers. For manual testing, use the sliders, nudge buttons, GPS-off and heading-off switches, or the `anchor_alarm_sim.sim_set_position`, `anchor_alarm_sim.sim_move`, `anchor_alarm_sim.sim_set_sensor`, `anchor_alarm_sim.sim_run_scenario`, and `anchor_alarm_sim.sim_stop` actions.
 
 The simulator remembers where it was. After a Home Assistant restart, a running scenario continues from where it stopped. It doesn't replay its drop and set, because the watch restores itself, and the AIS neighbours come back. The showcase scenario also refills its 12 hours of AIS history. When no scenario is running, the boat stays at its last simulated position and instrument values. Use **Back to origin** to return to the configured starting position.
 

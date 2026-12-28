@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
-from .const import DOMAIN, MODE_IDLE
+from .const import DOMAIN, DRIFT_WARNING, MODE_IDLE
 from .engine import CommandError
 from .runtime import BoatRuntime
 
@@ -102,6 +102,13 @@ def ws_map_positions(
             "last_known": snap.last_known,
             "offset_unapplied": snap.offset_unapplied,
         }
+    drift = None
+    monitor = runtime.engine.drift
+    if snap.drift_status == DRIFT_WARNING and monitor.baseline and monitor.centre:
+        drift = {
+            "baseline": {"latitude": monitor.baseline[0], "longitude": monitor.baseline[1]},
+            "centre": {"latitude": monitor.centre[0], "longitude": monitor.centre[1]},
+        }
     ais: dict[str, Any] = {"ais_enabled": False}
     if runtime.ais is not None:
         ais = runtime.ais.map_payload(
@@ -125,6 +132,7 @@ def ws_map_positions(
             "anchor": None
             if snap.anchor_lat is None
             else {"latitude": snap.anchor_lat, "longitude": snap.anchor_lon},
+            "drift": drift,
             "wind_direction": snap.wind_dir,
             "effective_shape": snap.effective_shape,
             "fallback_reason": snap.fallback_reason,

@@ -72,6 +72,8 @@ export const STRINGS = {
     fixNoTrack: "No track is available for this watch.",
     fixLoading: "Loading track…",
     fixFailed: "Could not fix the anchor position: {error}",
+    driftBaseline: "First swing centre",
+    driftCentre: "Swing centre now",
   },
   de: {
     heatmap: "Heatmap",
@@ -144,6 +146,8 @@ export const STRINGS = {
     fixNoTrack: "Für diese Wache ist kein Track verfügbar.",
     fixLoading: "Track wird geladen…",
     fixFailed: "Ankerposition konnte nicht korrigiert werden: {error}",
+    driftBaseline: "Erster Schwojmittelpunkt",
+    driftCentre: "Schwojmittelpunkt jetzt",
   },
   fr: {
     heatmap: "Carte de densité",
@@ -216,6 +220,8 @@ export const STRINGS = {
     fixNoTrack: "Aucune trace disponible pour cette veille.",
     fixLoading: "Chargement de la trace…",
     fixFailed: "Impossible de corriger la position de l'ancre : {error}",
+    driftBaseline: "Premier centre d'évitage",
+    driftCentre: "Centre d'évitage actuel",
   },
   nl: {
     heatmap: "Heatmap",
@@ -288,6 +294,8 @@ export const STRINGS = {
     fixNoTrack: "Er is geen track beschikbaar voor deze wacht.",
     fixLoading: "Track laden…",
     fixFailed: "Ankerpositie corrigeren mislukt: {error}",
+    driftBaseline: "Eerste zwaaimiddelpunt",
+    driftCentre: "Zwaaimiddelpunt nu",
   },
 };
 

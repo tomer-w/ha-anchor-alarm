@@ -139,16 +139,22 @@ export function boatGroups(boat, lang = "en") {
     ...pick(boat, ["number.alarm_radius_override"]),
   ];
   if (zone.length) cards.push({ type: "entities", title: t("safeZone"), entities: zone });
-  const warnings = pick(boat, [
-    "binary_sensor.position_warning",
-    "binary_sensor.position_alarm",
-    "binary_sensor.drag",
-    "binary_sensor.awa_out_of_window",
-    "binary_sensor.wind_shift",
-    "binary_sensor.gps_stale",
-    "binary_sensor.watch_fault",
-    "binary_sensor.notification_fault",
-  ]);
+  const warnings = [
+    ...pick(boat, [
+      "binary_sensor.position_warning",
+      "binary_sensor.position_alarm",
+      "binary_sensor.drag",
+      "binary_sensor.awa_out_of_window",
+      "binary_sensor.wind_shift",
+    ]),
+    // The slow-trend checks run only while anchored.
+    ...when(
+      pick(boat, ["binary_sensor.drag_trend", "binary_sensor.centre_drift"]),
+      e["sensor.anchor_watch_state"],
+      ["anchored"],
+    ),
+    ...pick(boat, ["binary_sensor.gps_stale", "binary_sensor.watch_fault", "binary_sensor.notification_fault"]),
+  ];
   if (warnings.length) cards.push({ type: "entities", title: t("alarms"), entities: warnings, state_color: true });
   return { map, watch, controls: cards };
 }

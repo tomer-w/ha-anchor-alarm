@@ -75,6 +75,9 @@
               "drop_and_set": "Werfen & Einfahren",
               "marina_drift": "Drift im Hafen",
               "late_drop": "Spät gedrückt (Ankerposition korrigieren)",
+              "slow_drag_inside": "Langsames Slippen im Kreis",
+              "centre_drift": "Verschiebung des Schwojkreises",
+              "gps_wander_long": "48 h GPS-Streuung (kein Slippen)",
               "ais_anchorage": "AIS: Ankerplatz",
               "ais_neighbour_drag": "AIS: Nachbar treibt",
               "ais_passing": "AIS: vorbeifahrendes Boot",
@@ -128,7 +131,13 @@
               "approach": "Anfahrt zum Ankerplatz",
               "stop": "Gestoppt",
               "lie": "Liegt vor Anker",
-              "lift": "Anker lichten"
+              "lift": "Anker lichten",
+              "lying_close": "Liegt nahe am Anker",
+              "creeping": "Entfernt sich langsam vom Anker",
+              "swinging": "Schwojt im Wind",
+              "centre_moving": "Schwojmittelpunkt wandert",
+              "centre_moved": "Schwojmittelpunkt verschoben",
+              "wander": "Schwojt mit GPS-Streuung"
             }
           },
           "error": {
@@ -179,6 +188,9 @@
           "drop_and_set": "Werfen & Einfahren",
           "marina_drift": "Drift im Hafen",
           "late_drop": "Spät gedrückt (Ankerposition korrigieren)",
+          "slow_drag_inside": "Langsames Slippen im Kreis",
+          "centre_drift": "Verschiebung des Schwojkreises",
+          "gps_wander_long": "48 h GPS-Streuung (kein Slippen)",
           "ais_anchorage": "AIS: Ankerplatz",
           "ais_neighbour_drag": "AIS: Nachbar treibt",
           "ais_passing": "AIS: vorbeifahrendes Boot",

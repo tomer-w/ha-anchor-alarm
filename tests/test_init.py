@@ -59,7 +59,7 @@ async def test_setup_creates_entities(hass: HomeAssistant, clock: FakeClock) -> 
     ent_count = len(er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id))
     # no depth/wind/AWA sensors: no suggested rode, wind shift, AWA or re-baseline;
     # plus the 4 AIS entities, since AIS is on by default
-    assert ent_count == 11 + 6 + 6 + 2 + 3 + 4
+    assert ent_count == 11 + 6 + 6 + 2 + 3 + 4 + 2
     reg = er.async_get(hass)
     for platform, key in (
         ("sensor", "suggested_rode"),
@@ -1050,4 +1050,121 @@ async def test_track_window_requires_read_access(
     client = await hass_ws_client(hass)
     msg = await track_window(client, entry)
     assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_drag_trend_sensor_notification_restart_and_reset(
+    hass: HomeAssistant, clock: FakeClock
+) -> None:
+    calls = async_mock_service(hass, "notify", "phone")
+    entry = await setup_boat(hass, options={c.CONF_NOTIFY_TARGETS: ["phone"]})
+    await anchor(hass, clock, entry)
+    sensor = eid(hass, "binary_sensor", "drag_trend", entry)
+    assert hass.states.get(sensor).state == "off"
+    for i in range(110):  # 0.02 m/s straight out, well inside the circle
+        await move(hass, clock, 270, 10 + 0.2 * i, dt=10)
+    state = hass.states.get(sensor)
+    assert state.state == "on"
+    assert state.attributes["slope_cm_per_min"] == pytest.approx(120, abs=15)
+    assert state.attributes["rise_m"] >= c.DRAG_TREND_MIN_RISE_M
+    assert state.attributes["window_min"] == pytest.approx(12, abs=0.5)
+    snap = entry.runtime_data.snapshot
+    assert c.REASON_DRAG_TREND in snap.reasons and snap.level != c.LEVEL_CRITICAL
+    assert sum("DRAG?" in call.data["message"] for call in calls) == 1
+    trace = entry.runtime_data.recent_decisions()[-1]
+    assert trace["drag_trend"] is True and trace["drag_rise_m"] >= 12
+    # A restart rebuilds the window from the stored track.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await move(hass, clock, 270, 32, dt=10)
+    assert hass.states.get(sensor).state == "on"
+    assert sum("DRAG?" in call.data["message"] for call in calls) == 1
+    # Moving the anchor point starts the trend afresh (also on fix_drop).
+    lat, lon = destination(LAT, LON, 270, 5)
+    await hass.services.async_call(
+        c.DOMAIN,
+        "set_anchor",
+        {"entity_id": eid(hass, "sensor", "alarm_level", entry), "latitude": lat, "longitude": lon},
+        blocking=True,
+    )
+    await move(hass, clock, 270, 32, dt=10)
+    assert hass.states.get(sensor).state == "off"
+    assert hass.states.get(sensor).attributes["rise_m"] is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_centre_drift_baseline_warning_overlay_and_reset(
+    hass: HomeAssistant, clock: FakeClock, hass_ws_client
+) -> None:
+    import math
+
+    calls = async_mock_service(hass, "notify", "phone")
+    entry = await setup_boat(hass, options={c.CONF_NOTIFY_TARGETS: ["phone"]})
+    await anchor(hass, clock, entry)
+    sensor = eid(hass, "binary_sensor", "centre_drift", entry)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).attributes["status"] == c.DRIFT_NO_BASELINE
+    for i in range(100):  # a +-35 deg swing on 24 m, ticking once a minute
+        t = 10 * i
+        await move(hass, clock, 270 + 35 * math.sin(2 * math.pi * t / 300), 24, dt=10)
+        if i % 6 == 5:
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+    runtime = entry.runtime_data
+    session = runtime.engine.session
+    assert session.drift_base_lat is not None and session.drift_base_utc
+    state = hass.states.get(sensor)
+    assert state.state == "off" and state.attributes["status"] == c.DRIFT_OK
+    assert state.attributes["drift_m"] < 3
+    baseline = runtime.engine.drift.baseline
+    from custom_components.anchor_alarm.diagnostics import async_get_config_entry_diagnostics
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["session"]["drift_base_lat"] == "**REDACTED**"
+    assert str(round(baseline[0], 4)) not in str(diag)
+
+    # The baseline survives a restart.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = entry.runtime_data
+    assert runtime.engine.drift.baseline == pytest.approx(baseline)
+
+    # Force a raised warning: one notification, the overlay on the map, no coordinates in the trace.
+    drift = runtime.engine.drift
+    drift.active, drift.drift_m, drift.drift_bearing = True, 12.0, 10.0
+    drift.centre = destination(*baseline, 10, 12)
+    runtime._last_drift_ts = dt_util.utcnow().timestamp()  # skip the next real fit
+    for _ in range(2):
+        clock.tick(1)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    state = hass.states.get(sensor)
+    assert state.state == "on" and state.attributes["drift_m"] == pytest.approx(12)
+    assert state.attributes["drift_bearing"] == pytest.approx(10)
+    assert sum("DRIFT?" in call.data["message"] for call in calls) == 1
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{c.DOMAIN}/map_positions", "entry_id": entry.entry_id})
+    overlay = (await client.receive_json())["result"]["drift"]
+    assert overlay["baseline"]["latitude"] == pytest.approx(baseline[0])
+    assert overlay["centre"]["latitude"] == pytest.approx(drift.centre[0])
+    trace = runtime.recent_decisions()
+    assert any(d.get("drift_status") == c.DRIFT_WARNING for d in trace)
+    assert str(round(baseline[0], 4)) not in str(trace)
+
+    # Moving the anchor point starts the baseline again (fix_drop does the same, see test_engine).
+    await hass.services.async_call(
+        c.DOMAIN,
+        "set_anchor",
+        {"entity_id": eid(hass, "sensor", "alarm_level", entry), "bearing": 90, "distance_m": 20},
+        blocking=True,
+    )
+    await move(hass, clock, 270, 24)
+    assert runtime.engine.session.drift_base_lat is None
+    state = hass.states.get(sensor)
+    assert state.state == "off" and state.attributes["status"] == c.DRIFT_NO_BASELINE
+    await client.send_json_auto_id({"type": f"{c.DOMAIN}/map_positions", "entry_id": entry.entry_id})
+    assert (await client.receive_json())["result"]["drift"] is None
     assert await hass.config_entries.async_unload(entry.entry_id)

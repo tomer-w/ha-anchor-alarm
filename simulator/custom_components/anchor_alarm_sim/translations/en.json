@@ -75,6 +75,9 @@
               "drop_and_set": "Drop & set",
               "marina_drift": "Marina drift",
               "late_drop": "Late drop (fix the anchor position)",
+              "slow_drag_inside": "Slow drag inside the circle",
+              "centre_drift": "Swing centre drift",
+              "gps_wander_long": "48 h GPS wander (no drag)",
               "ais_anchorage": "AIS: anchorage",
               "ais_neighbour_drag": "AIS: neighbour dragging",
               "ais_passing": "AIS: passing boat",
@@ -128,7 +131,13 @@
               "approach": "Approaching the anchorage",
               "stop": "Stopped",
               "lie": "Lying to the anchor",
-              "lift": "Lifting anchor"
+              "lift": "Lifting anchor",
+              "lying_close": "Lying close to the anchor",
+              "creeping": "Creeping away from the anchor",
+              "swinging": "Swinging to the wind",
+              "centre_moving": "Swing centre moving",
+              "centre_moved": "Swing centre moved",
+              "wander": "Swinging with GPS wander"
             }
           },
           "error": {
@@ -179,6 +188,9 @@
           "drop_and_set": "Drop & set",
           "marina_drift": "Marina drift",
           "late_drop": "Late drop (fix the anchor position)",
+          "slow_drag_inside": "Slow drag inside the circle",
+          "centre_drift": "Swing centre drift",
+          "gps_wander_long": "48 h GPS wander (no drag)",
           "ais_anchorage": "AIS: anchorage",
           "ais_neighbour_drag": "AIS: neighbour dragging",
           "ais_passing": "AIS: passing boat",

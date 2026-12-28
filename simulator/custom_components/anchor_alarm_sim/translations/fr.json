@@ -75,6 +75,9 @@
               "drop_and_set": "Mouillage et accrochage",
               "marina_drift": "Dérive au port",
               "late_drop": "Mouillage signalé en retard (corriger la position)",
+              "slow_drag_inside": "Dérapage lent dans le cercle",
+              "centre_drift": "Dérive du centre d'évitage",
+              "gps_wander_long": "48 h de dérive GPS (sans dérapage)",
               "ais_anchorage": "AIS : mouillage",
               "ais_neighbour_drag": "AIS : voisin qui dérape",
               "ais_passing": "AIS : bateau qui passe",
@@ -128,7 +131,13 @@
               "approach": "Approche du mouillage",
               "stop": "Arrêté",
               "lie": "Évite au mouillage",
-              "lift": "Relevage de l'ancre"
+              "lift": "Relevage de l'ancre",
+              "lying_close": "Au mouillage près de l'ancre",
+              "creeping": "S'éloigne lentement de l'ancre",
+              "swinging": "Évite au vent",
+              "centre_moving": "Le centre d'évitage se déplace",
+              "centre_moved": "Centre d'évitage déplacé",
+              "wander": "Évitage avec dérive GPS"
             }
           },
           "error": {
@@ -179,6 +188,9 @@
           "drop_and_set": "Mouillage et accrochage",
           "marina_drift": "Dérive au port",
           "late_drop": "Mouillage signalé en retard (corriger la position)",
+          "slow_drag_inside": "Dérapage lent dans le cercle",
+          "centre_drift": "Dérive du centre d'évitage",
+          "gps_wander_long": "48 h de dérive GPS (sans dérapage)",
           "ais_anchorage": "AIS : mouillage",
           "ais_neighbour_drag": "AIS : voisin qui dérape",
           "ais_passing": "AIS : bateau qui passe",

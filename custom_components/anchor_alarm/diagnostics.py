@@ -23,6 +23,8 @@ TO_REDACT = {
     "anchor_lon",
     "set_lat",
     "set_lon",
+    "drift_base_lat",
+    "drift_base_lon",
     "bow_lat",
     "bow_lon",
     "bearing_to_anchor",

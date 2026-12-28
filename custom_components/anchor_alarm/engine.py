@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime
 import math
@@ -24,6 +24,7 @@ from .geometry import (
     valid_coordinate,
 )
 from .models import Fix, Reading, Session, Settings, Snapshot
+from .trend import DragTrend, DriftMonitor, has_break
 from .wind import WindSmoother
 from .zone import ZoneDescriptor
 
@@ -104,6 +105,10 @@ class WatchEngine:
         self._sustain_shift = Sustain()
         self._lift_until: float | None = None
         self._last_effective: tuple | None = None
+        self.drag_trend = DragTrend()
+        self.drift = DriftMonitor()
+        self._drift_epoch: float | None = None
+        self._drift_epoch_pending = False
         self.revision = 0
         self.snapshot = Snapshot()
 
@@ -120,6 +125,8 @@ class WatchEngine:
                     self._gps_base_mono = now - age
                 except ValueError:
                     pass
+        s = self.session
+        self.drift.restore(s.drift_base_lat, s.drift_base_lon, s.drift_base_utc)
         self.revision += 1
 
     # ------------------------------------------------------------------ inputs
@@ -304,6 +311,53 @@ class WatchEngine:
             value = min(max(value, c.INNER_RADIUS_FRACTION * radius), radius)
         return value
 
+    # ------------------------------------------------------------------ trends
+    def reset_trends(self) -> None:
+        """Forget the DRAG? window and the DRIFT? baseline (the anchor point moved)."""
+        self.drag_trend.reset()
+        self.drift.reset()
+        self._drift_epoch = None
+        self._drift_epoch_pending = True
+        s = self.session
+        s.drift_base_lat = s.drift_base_lon = s.drift_base_utc = None
+
+    def _trend_distance(self, lat: float, lon: float) -> float | None:
+        s = self.session
+        if s.mode != c.MODE_ANCHORED or s.anchor_lat is None or s.anchor_lon is None:
+            return None
+        return to_local(s.anchor_lat, s.anchor_lon, lat, lon)[2]
+
+    def on_sample(self, ts: float, lat: float, lon: float, flags: str = "") -> None:
+        """Feed one stored track sample (bow position, wall-clock ``ts``) to DRAG?."""
+        distance = self._trend_distance(lat, lon)
+        if distance is not None:
+            self.drag_trend.add(ts, distance, has_break(flags))
+
+    def rebuild_drag(self, rows: Iterable[Sequence]) -> None:
+        """Rebuild the DRAG? window from stored ``[seq, ts, lat, lon, acc, flags]`` rows."""
+        self.drag_trend.reset()
+        for row in rows:
+            self.on_sample(float(row[1]), float(row[2]), float(row[3]), str(row[5] or ""))
+
+    def check_drift(self, ts: float, utc: datetime, points: Sequence) -> bool:
+        """Run one DRIFT? evaluation; return True when a new baseline must be persisted."""
+        s = self.session
+        if s.mode != c.MODE_ANCHORED:
+            return False
+        if self._drift_epoch_pending:
+            self._drift_epoch, self._drift_epoch_pending = ts, False
+        # Only the swing since the set (or the last reset) counts, never the approach.
+        epoch = self._drift_epoch
+        if epoch is None and s.set_utc:
+            epoch = datetime.fromisoformat(s.set_utc).timestamp()
+        if epoch is not None:
+            points = [p for p in points if p.ts >= epoch]
+        if not self.drift.evaluate(ts, _iso(utc), points, self.settings.bow_offset, s.rode):
+            return False
+        s.drift_base_lat, s.drift_base_lon = self.drift.baseline
+        s.drift_base_utc = self.drift.baseline_utc
+        return True
+
     # ------------------------------------------------------------------ commands
     def _new_session(self) -> None:
         self.session = Session(session_id=uuid.uuid4().hex)
@@ -322,6 +376,7 @@ class WatchEngine:
         self._lift_until = None
         self._sog_track.clear()
         self._derived_sog = None
+        self.reset_trends()
         self.revision += 1
 
     def drop(self, now: float, utc: datetime, depth: float | None = None) -> None:
@@ -470,6 +525,7 @@ class WatchEngine:
             else:
                 s.anchor_lat, s.anchor_lon = position
                 s.center_overridden = True
+                self.reset_trends()
         if reset_radius:
             s.radius_override = None
         if radius is not None:
@@ -502,6 +558,7 @@ class WatchEngine:
                 s.scope = scope_ratio(s.rode, vertical)
                 s.set_bearing = initial_bearing(lat, lon, s.set_lat, s.set_lon)
                 recomputed = True
+            self.reset_trends()
         s.drop_lat, s.drop_lon = lat, lon
         s.drop_utc = _iso(utc)
         s.drop_method = "track"
@@ -835,6 +892,18 @@ class WatchEngine:
         if snap.combined:
             reasons.add(c.REASON_COMBINED)
 
+        # Slow trends (anchored only, warning level)
+        if s.mode == c.MODE_ANCHORED:
+            snap.drag_trend = self.drag_trend.active
+            status = self.drift.status
+            snap.drift_status = status
+            if status in (c.DRIFT_OK, c.DRIFT_WARNING):
+                snap.drift_m = self.drift.drift_m
+                snap.drift_bearing = self.drift.drift_bearing
+            if snap.drag_trend:
+                reasons.add(c.REASON_DRAG_TREND)
+            if status == c.DRIFT_WARNING:
+                reasons.add(c.REASON_CENTRE_DRIFT)
         # GPS staleness
         age = snap.gps_age if snap.gps_age is not None else 0.0
         if self.gps_unavailable:

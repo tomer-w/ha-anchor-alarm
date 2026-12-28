@@ -7,6 +7,7 @@ import math
 
 import pytest
 
+from custom_components.anchor_alarm.geometry import haversine
 from custom_components.anchor_alarm_sim.scenarios import (
     AIS_SCENARIOS,
     LIE,
@@ -61,6 +62,34 @@ def test_late_drop_lifts_drops_late_then_sets() -> None:
     assert drop.wall - stop.wall == pytest.approx(600, abs=1)  # pressed 10 min after the stop, in real time
     approach = [f for f in frames if f.phase == "approach"]
     assert all(f.state.heading == WIND_FROM and f.state.sog == 2.0 for f in approach)
+
+
+def test_slow_drag_inside_creeps_in_real_time_inside_the_circle() -> None:
+    frames = [f for f in ScenarioEngine("slow_drag_inside", ORIGIN, 60).frames() if f.phase == "creeping"]
+    assert all(f.realtime for f in frames)
+    assert len(frames) == pytest.approx(900, abs=2)
+    assert frames[0].state.distance == pytest.approx(18) and frames[-1].state.distance < 37
+
+
+def test_centre_drift_moves_the_swing_centre_15_m() -> None:
+    by_phase: dict[str, list] = {}
+    for frame in ScenarioEngine("centre_drift", ORIGIN, 60).frames():
+        by_phase.setdefault(frame.phase, []).append(frame)
+    assert all(f.realtime for f in by_phase["centre_moving"])
+
+    def north(frames) -> float:
+        return sum(f.state.distance * math.cos(math.radians(f.state.bearing)) for f in frames) / len(frames)
+
+    assert north(by_phase["centre_moved"]) - north(by_phase["swinging"]) == pytest.approx(15, abs=0.5)
+    assert max(f.state.distance for f in by_phase["centre_moved"]) < 40
+
+
+def test_gps_wander_long_covers_48_hours_in_48_minutes_at_60x() -> None:
+    frames = [f for f in ScenarioEngine("gps_wander_long", ORIGIN, 60).frames() if f.phase == "wander"]
+    assert len(frames) == pytest.approx(48 * 60, abs=2)
+    assert frames[-1].model - frames[0].model >= 48 * 3600 - 60
+    distances = [haversine(*ORIGIN, f.latitude, f.longitude) for f in frames]
+    assert min(distances) > LIE - 12 and max(distances) < LIE + 12
 
 
 def test_unknown() -> None:

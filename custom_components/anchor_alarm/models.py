@@ -99,6 +99,9 @@ class Session:
     position_critical: bool = False
     last_fix_utc: str | None = None
     armed_utc: str | None = None
+    drift_base_lat: float | None = None
+    drift_base_lon: float | None = None
+    drift_base_utc: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize."""
@@ -127,6 +130,10 @@ class Snapshot:
     position_pending: bool = False
     position_alarm: bool = False
     drag: bool = False
+    drag_trend: bool = False
+    drift_status: str | None = None
+    drift_m: float | None = None
+    drift_bearing: float | None = None
     awa_alarm: bool = False
     wind_shift_alarm: bool = False
     combined: bool = False

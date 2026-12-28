@@ -33,6 +33,27 @@ def _wind_attrs(rt: BoatRuntime) -> dict[str, Any]:
     return {"enabled": rt.engine.settings.has_wind_speed, "wind_gate_open": s.wind_gate_open}
 
 
+def _drag_trend_attrs(rt: BoatRuntime) -> dict[str, Any]:
+    trend = rt.engine.drag_trend
+    anchored = rt.snapshot.mode == c.MODE_ANCHORED
+    slope = trend.slope if anchored else None
+    rise = trend.rise if anchored else None
+    return {
+        "slope_cm_per_min": None if slope is None else round(slope * 6000, 1),
+        "rise_m": None if rise is None else round(rise, 1),
+        "window_min": round(trend.window_min, 1) if anchored else None,
+    }
+
+
+def _drift_attrs(rt: BoatRuntime) -> dict[str, Any]:
+    s = rt.snapshot
+    return {
+        "drift_m": None if s.drift_m is None else round(s.drift_m, 1),
+        "drift_bearing": None if s.drift_bearing is None else round(s.drift_bearing),
+        "status": s.drift_status,
+    }
+
+
 BINARY_SENSORS: tuple[AnchorBinaryDescription, ...] = (
     AnchorBinaryDescription(
         key="position_warning",
@@ -50,6 +71,18 @@ BINARY_SENSORS: tuple[AnchorBinaryDescription, ...] = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         is_on_fn=lambda rt: rt.snapshot.drag,
         attrs_fn=lambda rt: {"source": rt.snapshot.sog_source},
+    ),
+    AnchorBinaryDescription(
+        key="drag_trend",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda rt: rt.snapshot.drag_trend,
+        attrs_fn=_drag_trend_attrs,
+    ),
+    AnchorBinaryDescription(
+        key="centre_drift",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda rt: rt.snapshot.drift_status == c.DRIFT_WARNING,
+        attrs_fn=_drift_attrs,
     ),
     AnchorBinaryDescription(
         key="awa_out_of_window",

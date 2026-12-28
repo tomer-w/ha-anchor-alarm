@@ -91,6 +91,18 @@
         "state": {
           "on": "mdi:alert"
         }
+      },
+      "drag_trend": {
+        "default": "mdi:chart-line-variant",
+        "state": {
+          "on": "mdi:trending-up"
+        }
+      },
+      "centre_drift": {
+        "default": "mdi:vector-circle",
+        "state": {
+          "on": "mdi:vector-difference"
+        }
       }
     },
     "select": {

@@ -75,6 +75,9 @@
               "drop_and_set": "Laten vallen & vastzetten",
               "marina_drift": "Drift in jachthaven",
               "late_drop": "Te laat gemeld (ankerpositie corrigeren)",
+              "slow_drag_inside": "Langzaam krabben binnen de cirkel",
+              "centre_drift": "Verschuiving van de zwaaicirkel",
+              "gps_wander_long": "48 u GPS-spreiding (geen krabben)",
               "ais_anchorage": "AIS: ankerplaats",
               "ais_neighbour_drag": "AIS: buur krabt",
               "ais_passing": "AIS: passerende boot",
@@ -128,7 +131,13 @@
               "approach": "Ankerplaats naderen",
               "stop": "Gestopt",
               "lie": "Ligt voor anker",
-              "lift": "Anker ophalen"
+              "lift": "Anker ophalen",
+              "lying_close": "Ligt dicht bij het anker",
+              "creeping": "Kruipt weg van het anker",
+              "swinging": "Zwaait met de wind",
+              "centre_moving": "Zwaaimiddelpunt verschuift",
+              "centre_moved": "Zwaaimiddelpunt verschoven",
+              "wander": "Zwaait met GPS-spreiding"
             }
           },
           "error": {
@@ -179,6 +188,9 @@
           "drop_and_set": "Laten vallen & vastzetten",
           "marina_drift": "Drift in jachthaven",
           "late_drop": "Te laat gemeld (ankerpositie corrigeren)",
+          "slow_drag_inside": "Langzaam krabben binnen de cirkel",
+          "centre_drift": "Verschuiving van de zwaaicirkel",
+          "gps_wander_long": "48 u GPS-spreiding (geen krabben)",
           "ais_anchorage": "AIS: ankerplaats",
           "ais_neighbour_drag": "AIS: buur krabt",
           "ais_passing": "AIS: passerende boot",

@@ -111,12 +111,17 @@ REASON_COMBINED = "combined"
 REASON_GPS_STALE = "gps_stale"
 REASON_GPS_UNAVAILABLE = "gps_unavailable"
 REASON_GPS_LOST = "gps_lost"
+# Anchored-only trend warnings (DRAG? and DRIFT?); never critical.
+REASON_DRAG_TREND = "drag_trend"
+REASON_CENTRE_DRIFT = "centre_drift"
 REASON_ORDER = [
     REASON_POSITION_CRITICAL,
     REASON_COMBINED,
     REASON_GPS_LOST,
     REASON_POSITION_PENDING,
     REASON_POSITION_WARNING,
+    REASON_DRAG_TREND,
+    REASON_CENTRE_DRIFT,
     REASON_DRAG,
     REASON_AWA,
     REASON_WIND_SHIFT,
@@ -209,6 +214,30 @@ FIT_STABILITY_M = 3.0
 FIT_SUB_FIT_OFFSETS_S = (180.0, 120.0, 60.0, 0.0)
 CONFIDENCE_HIGH = 0.5
 CONFIDENCE_MEDIUM = 0.2
+
+# DRAG?: steady rise of the distance to the anchor over the stored 10 s track.
+DRAG_TREND_WINDOW_S = 12 * 60.0
+DRAG_TREND_MIN_BINS = 65
+DRAG_TREND_MIN_SLOPE_MS = 0.015
+DRAG_TREND_MIN_RISE_M = 12.0
+# The rise compares the median distance of the first and the last this-many seconds.
+DRAG_TREND_EDGE_S = 60.0
+DRAG_TREND_CLEAR_S = 3 * 60.0
+
+# DRIFT?: the swing centre moves away from a fixed baseline (shadow circle fit).
+DRIFT_WINDOW_S = 60 * 60.0
+DRIFT_INTERVAL_S = 60.0
+DRIFT_RAISE_M = 10.0
+DRIFT_RAISE_COUNT = 15
+# Not-assessable evaluations the counter survives before it resets.
+DRIFT_FREEZE_MAX = 5
+DRIFT_CLEAR_M = 7.0
+DRIFT_CLEAR_S = 3 * 60.0
+DRIFT_NO_BASELINE = "no_baseline"
+DRIFT_OK = "ok"
+DRIFT_NOT_ASSESSABLE = "not_assessable"
+DRIFT_WARNING = "warning"
+DRIFT_STATUSES = [DRIFT_NO_BASELINE, DRIFT_OK, DRIFT_NOT_ASSESSABLE, DRIFT_WARNING]
 
 EVENT_LEVEL_CHANGED = "anchor_alarm_level_changed"
 EVENT_AIS_WARNING = "anchor_alarm_ais_warning"

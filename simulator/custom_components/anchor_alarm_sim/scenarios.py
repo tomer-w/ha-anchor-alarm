@@ -26,6 +26,9 @@ SCENARIOS = [
     "drop_and_set",
     "marina_drift",
     "late_drop",
+    "slow_drag_inside",
+    "centre_drift",
+    "gps_wander_long",
     "ais_anchorage",
     "ais_neighbour_drag",
     "ais_passing",
@@ -273,6 +276,12 @@ def build(scenario: str, speed: int) -> list[Phase]:
         ]
     elif scenario == "late_drop":
         phases = _late_drop_phases()
+    elif scenario == "slow_drag_inside":
+        phases = _anchored_prelude() + _slow_drag_inside_phases()
+    elif scenario == "centre_drift":
+        phases = _anchored_prelude() + _centre_drift_phases()
+    elif scenario == "gps_wander_long":
+        phases = [*_anchored_prelude(), Phase("wander", WANDER_HOURS * 3600, _wander())]
     else:
         phases = _anchored_prelude() + _ais_phases(scenario)
     return phases
@@ -324,6 +333,113 @@ def _late_drop_phases() -> list[Phase]:
         Phase("swing", 600, swing),
         Phase("set", 1, _steady(distance=back, heading=WIND_FROM), actions=["set"], one_shot=True),
     ]
+
+
+DRAG_INSIDE_START = 18.0
+DRAG_INSIDE_SETTLE_S = 900.0
+DRAG_INSIDE_RATE = 0.02  # m/s: 1.2 m/min, far below any SOG threshold
+DRAG_INSIDE_S = 900.0
+
+
+def _slow_drag_inside_phases() -> list[Phase]:
+    """A slow drag (0.02 m/s) that stays inside the circle; real time because DRAG? follows HA time."""
+
+    def lying(distance: Callable[[float], float]) -> Callable[[float, random.Random], dict[str, Any]]:
+        def fn(t: float, rng: random.Random) -> dict[str, Any]:
+            angle = 10.0 * math.sin(2 * math.pi * t / 180.0)
+            return {
+                "bearing": DOWNWIND + angle,
+                "distance": distance(t),
+                "heading": WIND_FROM + angle,
+                "sog": 0.05,
+                "noise": (rng.gauss(0, 0.5), rng.gauss(0, 0.5)),
+            }
+
+        return fn
+
+    return [
+        Phase("lying_close", DRAG_INSIDE_SETTLE_S, lying(lambda _t: DRAG_INSIDE_START), realtime=True),
+        Phase(
+            "creeping",
+            DRAG_INSIDE_S,
+            lying(lambda t: DRAG_INSIDE_START + DRAG_INSIDE_RATE * t),
+            realtime=True,
+        ),
+    ]
+
+
+DRIFT_LIE = 24.0
+DRIFT_BEFORE_S = 12 * 60.0
+DRIFT_MOVE_S = 30 * 60.0
+DRIFT_AFTER_S = 60 * 60.0
+DRIFT_SWING_PERIOD_S = 360.0  # divides every phase, so the swing runs on smoothly
+DRIFT_SHIFT_M = 15.0  # north, across the downwind lie: the swing centre moves sideways
+
+
+def _centre_drift_phases() -> list[Phase]:
+    """The swing centre creeps 15 m sideways over 30 min while the boat stays inside the circle."""
+
+    def swing(shift: Callable[[float], float]) -> Callable[[float, random.Random], dict[str, Any]]:
+        def fn(t: float, rng: random.Random) -> dict[str, Any]:
+            angle = 35.0 * math.sin(2 * math.pi * t / DRIFT_SWING_PERIOD_S)
+            rad = math.radians(DOWNWIND + angle)
+            north = shift(t) + DRIFT_LIE * math.cos(rad)
+            east = DRIFT_LIE * math.sin(rad)
+            return {
+                "bearing": math.degrees(math.atan2(east, north)) % 360,
+                "distance": math.hypot(north, east),
+                "heading": (WIND_FROM + angle) % 360,
+                "wind_dir": (WIND_FROM + angle) % 360,
+                "sog": 0.1,
+                "noise": (rng.gauss(0, 0.5), rng.gauss(0, 0.5)),
+            }
+
+        return fn
+
+    return [
+        Phase("swinging", DRIFT_BEFORE_S, swing(lambda _t: 0.0), realtime=True),
+        Phase(
+            "centre_moving",
+            DRIFT_MOVE_S,
+            swing(lambda t: DRIFT_SHIFT_M * t / DRIFT_MOVE_S),
+            realtime=True,
+        ),
+        Phase("centre_moved", DRIFT_AFTER_S, swing(lambda _t: DRIFT_SHIFT_M), realtime=True),
+    ]
+
+
+WANDER_HOURS = 48
+WANDER_SIGMA_M = 2.0
+
+
+def _wander() -> Callable[[float, random.Random], dict[str, Any]]:
+    """Two days of slow GPS wander (about 2 m RMS, minutes to hours) on a wind swing, no drag.
+
+    The wander is a fixed sum of slow sinusoids, a function of time only, so every run of the
+    scenario is identical whatever frame it starts from.
+    """
+    gen = random.Random("gps_wander_long")
+    terms = 12
+    amp = WANDER_SIGMA_M * math.sqrt(2.0 / terms)
+    waves = [
+        (gen.uniform(300.0, 3 * 3600.0), gen.uniform(0, 2 * math.pi), gen.uniform(0, 2 * math.pi))
+        for _ in range(2 * terms)
+    ]
+
+    def fn(t: float, rng: random.Random) -> dict[str, Any]:
+        north = sum(amp * math.sin(2 * math.pi * t / p + ph) for p, ph, _ in waves[:terms])
+        east = sum(amp * math.sin(2 * math.pi * t / p + ph) for p, ph, _ in waves[terms:])
+        angle = 30.0 * math.sin(2 * math.pi * t / 900.0) + 15.0 * math.sin(2 * math.pi * t / 5000.0)
+        return {
+            "bearing": DOWNWIND + angle,
+            "distance": LIE,
+            "heading": (WIND_FROM + angle) % 360,
+            "wind_dir": (WIND_FROM + angle) % 360,
+            "sog": 0.1,
+            "noise": (north + rng.gauss(0, 0.5), east + rng.gauss(0, 0.5)),
+        }
+
+    return fn
 
 
 def _lying(

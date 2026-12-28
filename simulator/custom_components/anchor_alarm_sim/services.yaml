@@ -84,6 +84,9 @@ sim_run_scenario:
             - drop_and_set
             - marina_drift
             - late_drop
+            - slow_drag_inside
+            - centre_drift
+            - gps_wander_long
             - ais_anchorage
             - ais_neighbour_drag
             - ais_passing

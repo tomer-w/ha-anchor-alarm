@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import math
 
 import pytest
 
@@ -708,3 +709,120 @@ def test_redrop_requires_dropped_or_anchored() -> None:
     h.engine.marina(h.t, h.utc())
     with pytest.raises(CommandError, match="invalid_mode"):
         h.engine.redrop(T0, LAT, LON)
+
+
+def _creep(h: Harness, seconds: int, start: float = 20.0, rate: float = 0.02) -> None:
+    """Stored 10 s samples moving straight out to the west at ``rate`` m/s."""
+    for i in range(seconds // 10):
+        h.t += 10
+        lat, lon = destination(LAT, LON, 270, start + rate * 10 * i)
+        h.engine.on_sample(h.t, lat, lon, "")
+
+
+def test_drag_trend_is_a_warning_only_reason_while_anchored() -> None:
+    h = Harness()
+    h.anchor(back=20)
+    _creep(h, 1200)
+    snap = h.fix(270, 30)
+    assert snap.drag_trend
+    assert c.REASON_DRAG_TREND in snap.reasons and c.REASON_DRAG not in snap.reasons
+    assert snap.level == c.LEVEL_WARNING
+    assert c.REASON_DRAG_TREND not in c.CRITICAL_REASONS and c.REASON_CENTRE_DRIFT not in c.CRITICAL_REASONS
+    order = c.REASON_ORDER
+    assert order.index(c.REASON_POSITION_WARNING) < order.index(c.REASON_DRAG_TREND)
+
+
+def test_drag_trend_resets_on_set_anchor_centre_move_and_redrop() -> None:
+    h = Harness()
+    h.anchor(back=20)
+    _creep(h, 1200)
+    assert h.engine.drag_trend.active
+    h.engine.set_anchor(h.t, h.utc(), radius=60)  # radius only: keeps the window
+    assert h.engine.drag_trend.active
+    h.engine.set_anchor(h.t, h.utc(), latitude=LAT, longitude=LON + 0.0001)
+    assert not h.engine.drag_trend.active and len(h.engine.drag_trend) == 0
+    _creep(h, 1200)
+    assert h.engine.drag_trend.active
+    h.engine.redrop(h.utc(), LAT, LON)
+    assert not h.engine.drag_trend.active
+    assert h.tick().drift_status == c.DRIFT_NO_BASELINE
+
+
+def test_drag_trend_only_feeds_while_anchored_and_rebuilds() -> None:
+    h = Harness()
+    h.fix()
+    h.engine.drop(h.t, h.utc(), 5.0)
+    _creep(h, 1200)
+    assert len(h.engine.drag_trend) == 0
+    snap = h.tick()
+    assert not snap.drag_trend and snap.drift_status is None
+    h = Harness()
+    h.anchor(back=20)
+    start = h.t
+    _creep(h, 1200)
+    rows = []
+    for i in range(120):
+        lat, lon = destination(LAT, LON, 270, 20 + 0.02 * 10 * i)
+        rows.append([i, start + 10 * (i + 1), lat, lon, 5.0, ""])
+    rebuilt = WatchEngine(Settings())
+    rebuilt.session = h.engine.session
+    rebuilt.rebuild_drag(rows)
+    assert rebuilt.drag_trend.active and len(rebuilt.drag_trend) == len(h.engine.drag_trend)
+
+
+class _Pt:
+    def __init__(self, ts: float, lat: float, lon: float) -> None:
+        self.ts, self.lat, self.lon, self.flags = ts, lat, lon, ""
+
+
+def _swing(start: float, seconds: float, north_shift: float = 0.0) -> list[_Pt]:
+    out = []
+    for i in range(int(seconds / 10)):
+        t = start + i * 10
+        ang = 270 + 35 * math.sin(2 * math.pi * t / 300)
+        lat, lon = destination(LAT, LON, ang, 24)
+        if north_shift:
+            lat, lon = destination(lat, lon, 0, north_shift)
+        out.append(_Pt(t, lat, lon))
+    return out
+
+
+def test_drift_baseline_is_persisted_restored_and_cleared() -> None:
+    h = Harness()
+    h.anchor(back=24)
+    eng = h.engine
+    assert not eng.check_drift(h.t, h.utc(), [])  # the first check after the set starts the epoch
+    pts = _swing(h.t - 3600, 3600 + 15 * 60)  # includes track from before the set
+    pts[0].lat += 0.01  # far off: would wreck the fit if the epoch didn't drop it
+    h.t += 15 * 60
+    assert eng.check_drift(h.t - 60, h.utc(), [p for p in pts if p.ts <= h.t - 60])
+    assert haversine(*eng.drift.baseline, LAT, LON) < 2
+    s = eng.session
+    assert (s.drift_base_lat, s.drift_base_lon) == eng.drift.baseline
+    assert s.drift_base_utc is not None
+    assert not eng.check_drift(h.t, h.utc(), pts)
+    snap = h.tick()
+    assert snap.drift_status == c.DRIFT_OK and snap.drift_m is not None
+    assert c.REASON_CENTRE_DRIFT not in snap.reasons
+    # A restart restores the baseline from the session.
+    other = WatchEngine(Settings())
+    other.session = Session.from_dict(s.as_dict())
+    other.restore(h.t, h.utc())
+    assert other.drift.baseline == eng.drift.baseline
+    # Lifting clears it.
+    eng.lift()
+    assert eng.drift.baseline is None and eng.session.drift_base_lat is None
+
+
+def test_centre_drift_warning_reason() -> None:
+    h = Harness()
+    h.anchor(back=24)
+    eng = h.engine
+    eng.drift.restore(LAT, LON, "x")
+    eng.drift.active = True
+    snap = h.tick()
+    assert snap.drift_status == c.DRIFT_WARNING
+    assert c.REASON_CENTRE_DRIFT in snap.reasons and snap.level == c.LEVEL_WARNING
+    assert not eng.check_drift(h.t, h.utc(), [])  # not assessable: no new baseline
+    eng.set_anchor(h.t, h.utc(), bearing=0, distance=5)  # moving the centre clears it
+    assert eng.drift.baseline is None and not eng.drift.active

@@ -603,6 +603,7 @@ export class AnchorZoneMap {
     if (d.wind_direction !== null && d.wind_direction !== undefined) this.drawWind(ctx, size, d.wind_direction);
     if (ais) this.drawAisTargets(ctx);
     else this.aisPoints = [];
+    if (d.drift) this.drawDrift(ctx, d.drift);
     if (d.anchor) this.drawAnchor(ctx, d.anchor);
     if (this.fix && this.fix.payload) this.drawFix(ctx);
     if (d.bow) this.drawBoat(ctx, d.bow, color);
@@ -956,8 +957,43 @@ export class AnchorZoneMap {
     if (clearSelection) this.selectedAis = null;
   }
 
-  drawAnchor(ctx, anchor) {
-    const [x, y] = this.pt(anchor.latitude, anchor.longitude);
+  // DRIFT?: the first fitted swing centre (hollow) and where the centre is now (filled).
+  drawDrift(ctx, drift) {
+    if (!drift.baseline || !drift.centre) return;
+    const [bx, by] = this.pt(drift.baseline.latitude, drift.baseline.longitude);
+    const [cx, cy] = this.pt(drift.centre.latitude, drift.centre.longitude);
+    ctx.save();
+    ctx.strokeStyle = FIX_COLOR;
+    ctx.fillStyle = FIX_COLOR;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(cx, cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(bx, by, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = "11px sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    for (const [x, y, key] of [
+      [bx, by, "driftBaseline"],
+      [cx, cy, "driftCentre"],
+    ]) {
+      const label = this.t(key);
+      ctx.strokeText(label, x + 10, y);
+      ctx.fillText(label, x + 10, y);
+    }
+    ctx.restore();
+  }
+
+  drawAnchor(ctx, anchor) {    const [x, y] = this.pt(anchor.latitude, anchor.longitude);
     ctx.save();
     ctx.font = "20px sans-serif";
     ctx.textAlign = "center";

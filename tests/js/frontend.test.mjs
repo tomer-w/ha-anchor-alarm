@@ -193,6 +193,21 @@ test("strategy shows sector controls only for the wind-shaped zone and snooze on
   assert.equal(snooze.card.entity, "button.boat_snooze_alarm");
 });
 
+test("strategy shows the drag trend and swing centre drift rows only while anchored", () => {
+  const hass = fakeHass();
+  for (const key of ["drag_trend", "centre_drift"]) {
+    const id = `binary_sensor.boat_${key}`;
+    hass.entities[id] = { entity_id: id, platform: "anchor_alarm", device_id: "dev1", translation_key: key };
+    hass.states[id] = { state: "off", attributes: {} };
+  }
+  const alarms = generateDashboard(hass).views[0].cards.find((c) => c.title === "Alarms").entities;
+  for (const key of ["drag_trend", "centre_drift"]) {
+    const row = alarms.find((r) => r.row && r.row.entity === `binary_sensor.boat_${key}`);
+    assert.deepEqual(row.conditions, [{ entity: "sensor.boat_anchor_watch_state", state: ["anchored"] }]);
+  }
+  assert.ok(alarms.indexOf(alarms.find((r) => r.entity === "binary_sensor.boat_gps_stale")) > 0);
+});
+
 test("strategies suggest a translated title and icon for the Add dashboard form", async () => {
   const defined = new Map();
   globalThis.HTMLElement ??= class {};

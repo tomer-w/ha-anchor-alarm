@@ -158,6 +158,7 @@ class BoatRuntime:
         self.snoozed_until: datetime | None = None
         self._snooze_cancel: Callable[[], None] | None = None
         self._sampled_seq = -1
+        self._last_drift_ts: float | None = None
         self._fallback_notified = False
         self._startup_quiet = True
         self._heartbeat_date: str | None = None
@@ -264,6 +265,8 @@ class BoatRuntime:
             sample_data = None
         if self.engine.armed:
             self.samples.load(sample_data or {}, self.engine.session.session_id, utc.timestamp())
+            if self.engine.session.mode == c.MODE_ANCHORED and self.samples.session_id is not None:
+                self.engine.rebuild_drag(self.samples.samples)
         else:
             self.samples.reset(None)
         _LOGGER.debug("Map history restore: samples=%d", len(self.samples.samples))
@@ -508,7 +511,22 @@ class BoatRuntime:
         if self.receiver_clock.fallback_due(self.now()):
             # Switch before the GPS age reaches the lost threshold, not on the next report.
             self._read_tracker_state(self.now())
+        self._check_drift()
         self.evaluate(trigger="tick")
+
+    def _check_drift(self) -> None:
+        """Run the DRIFT? shadow fit once a minute while anchored."""
+        if self.engine.session.mode != c.MODE_ANCHORED:
+            self._last_drift_ts = None
+            return
+        utc = dt_util.utcnow()
+        ts = utc.timestamp()
+        if self._last_drift_ts is not None and ts - self._last_drift_ts < c.DRIFT_INTERVAL_S:
+            return
+        self._last_drift_ts = ts
+        points = self.track_window(ts - c.DRIFT_WINDOW_S, ts).points
+        if self.engine.check_drift(ts, utc, points):
+            self.hass.async_create_task(self._async_save_session(raise_errors=False), eager_start=True)
 
     # ------------------------------------------------------------------ evaluation
     def critical_episode_active(self, episode: int) -> bool:
@@ -583,6 +601,8 @@ class BoatRuntime:
             "revision",
             "lift_armed",
             "center_overridden",
+            "drag_trend",
+            "drift_status",
         )
         changes = [key for key in fields if getattr(prev, key) != getattr(snap, key)]
         progress = self.engine.decision_progress(now)
@@ -623,6 +643,11 @@ class BoatRuntime:
             "wind_shift_deg": _rounded(snap.wind_shift_delta),
             "awa_deg": _rounded(snap.awa),
             "wind_gate_open": snap.wind_gate_open,
+            "drag_slope_cm_min": _rounded(
+                slope * 6000 if (slope := self.engine.drag_trend.slope) is not None else None
+            ),
+            "drag_rise_m": _rounded(self.engine.drag_trend.rise),
+            "drift_m": _rounded(snap.drift_m),
             "sector_offset_deg": _rounded(relative_axis),
             "variation_source": snap.variation_source,
             "startup_store_fault": self.store_fault if initial else None,
@@ -695,6 +720,8 @@ class BoatRuntime:
             snap.low_accuracy,
             snap.offset_unapplied,
         ):
+            row = self.samples.samples[-1]
+            self.engine.on_sample(row[1], row[2], row[3], row[5])
             self._samples_store.async_delay_save(self._sample_checkpoint, CHECKPOINT_DELAY)
 
     @callback
@@ -767,6 +794,22 @@ class BoatRuntime:
             keys.append(("notify_gps_recovered", {}))
         if snap.wind_shift_alarm and not prev.wind_shift_alarm:
             keys.append(("notify_wind_shift", {"delta": _fmt(snap.wind_shift_delta)}))
+        if snap.drag_trend and not prev.drag_trend:
+            rise = self.engine.drag_trend.rise
+            keys.append(
+                (
+                    "notify_drag_trend",
+                    {"rise": self.fmt_length(rise), "minutes": _fmt(c.DRAG_TREND_WINDOW_S / 60)},
+                )
+            )
+        drifting = snap.drift_status == c.DRIFT_WARNING
+        if drifting and prev.drift_status != c.DRIFT_WARNING:
+            keys.append(
+                (
+                    "notify_centre_drift",
+                    {"distance": self.fmt_length(snap.drift_m), "bearing": _fmt(snap.drift_bearing)},
+                )
+            )
         in_fallback = snap.fallback_reason in DATA_FALLBACKS
         if (
             not self._startup_quiet
@@ -795,11 +838,13 @@ class BoatRuntime:
             parts.append(
                 await self.notifier.async_text(
                     key,
-                    reasons=await self._reason_text(snap.reasons),
-                    distance=self.fmt_length(snap.distance),
-                    radius=self.fmt_length(snap.radius),
-                    age=_fmt(snap.gps_age),
-                    **extra,
+                    **{
+                        "reasons": await self._reason_text(snap.reasons),
+                        "distance": self.fmt_length(snap.distance),
+                        "radius": self.fmt_length(snap.radius),
+                        "age": _fmt(snap.gps_age),
+                        **extra,
+                    },
                 )
             )
         message = "\n".join(parts)
@@ -891,6 +936,7 @@ class BoatRuntime:
         await self._async_command(lambda: self.engine.anchor_set(self.now(), dt_util.utcnow()), context)
         self.samples.reset(self.engine.session.session_id)
         self._sampled_seq = -1
+        self._last_drift_ts: float | None = None
         self._fallback_notified = False
         self._record_sample(self.snapshot)
         snap = self.snapshot
@@ -912,6 +958,7 @@ class BoatRuntime:
         await self._async_command(lambda: self.engine.marina(self.now(), dt_util.utcnow()), context)
         self.samples.reset(self.engine.session.session_id)
         self._sampled_seq = -1
+        self._last_drift_ts: float | None = None
         self._record_sample(self.snapshot)
         message = await self.notifier.async_text(
             "notify_marina_on", radius=self.fmt_length(self.snapshot.radius)
@@ -939,6 +986,7 @@ class BoatRuntime:
         self._end_snooze()
         self.samples.reset(None)
         self._sampled_seq = -1
+        self._last_drift_ts: float | None = None
         try:
             await self._samples_store.async_remove()
         except HomeAssistantError as err:  # pragma: no cover - disk failure
@@ -1041,7 +1089,9 @@ class BoatRuntime:
         return {"shift_m": round(shift, 1), "method": "track", "recomputed": recomputed}
 
     def _reset_trend_state(self) -> None:
-        """Hook: the anchor point moved, so trend state measured from the old point is void."""
+        """The anchor point moved, so trend state measured from the old point is void."""
+        self.engine.reset_trends()
+        self._last_drift_ts = None
 
     def _trace_crew_action(self, action: str, **fields: Any) -> None:
         """Record a crew command in the decision trace (no coordinates)."""

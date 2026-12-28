@@ -257,6 +257,40 @@ async def test_late_drop_suggests_the_real_stop(hass: HomeAssistant, clock: Fake
     assert session.rode == pytest.approx(25.7, abs=2)
 
 
+async def test_slow_drag_inside_warns_drag_trend_without_critical(
+    hass: HomeAssistant, clock: FakeClock
+) -> None:
+    sim, boat = await _setup(hass)
+    history = await _run(hass, clock, sim, boat, "slow_drag_inside", 1)
+    trend = [i for i, (_p, _l, r, _s) in enumerate(history) if c.REASON_DRAG_TREND in r]
+    assert trend and history[trend[0]][0] == "creeping"
+    creep_start = next(i for i, (p, *_rest) in enumerate(history) if p == "creeping")
+    assert trend[0] - creep_start < 900
+    assert c.LEVEL_CRITICAL not in _levels(history)
+    assert not any(c.REASON_DRAG_TREND in r for p, _l, r, _s in history if p != "creeping")
+    assert history[-1][3].distance < history[-1][3].radius
+
+
+async def test_centre_drift_warns_while_inside(hass: HomeAssistant, clock: FakeClock) -> None:
+    sim, boat = await _setup(hass)
+    history = await _run(hass, clock, sim, boat, "centre_drift", 1)
+    drift = [p for p, _l, r, _s in history if c.REASON_CENTRE_DRIFT in r]
+    assert drift and set(drift) <= {"centre_moving", "centre_moved"}
+    assert c.LEVEL_CRITICAL not in _levels(history)
+    assert history[-1][3].drift_status == c.DRIFT_WARNING
+    assert history[-1][3].drift_m == pytest.approx(15, abs=3)
+    assert not any(c.REASON_DRAG_TREND in r for _p, _l, r, _s in history)
+
+
+async def test_gps_wander_long_no_trend_warnings(hass: HomeAssistant, clock: FakeClock) -> None:
+    sim, boat = await _setup(hass)
+    history = await _run(hass, clock, sim, boat, "gps_wander_long", 60)
+    reasons = {reason for _p, _l, r, _s in history for reason in r}
+    assert not reasons & {c.REASON_DRAG_TREND, c.REASON_CENTRE_DRIFT}
+    assert c.LEVEL_CRITICAL not in _levels(history)
+    assert {s.drift_status for _p, _l, _r, s in history if s.mode == c.MODE_ANCHORED} & {c.DRIFT_OK}
+
+
 async def test_scenarios_need_a_watch_and_auto_bind_the_only_boat(
     hass: HomeAssistant, clock: FakeClock
 ) -> None:

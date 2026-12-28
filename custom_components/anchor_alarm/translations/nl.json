@@ -437,6 +437,40 @@
           }
         }
       },
+      "drag_trend": {
+        "name": "Krabtrend",
+        "state_attributes": {
+          "slope_cm_per_min": {
+            "name": "Afstandstrend (cm/min)"
+          },
+          "rise_m": {
+            "name": "Afstandstoename"
+          },
+          "window_min": {
+            "name": "Venster (min)"
+          }
+        }
+      },
+      "centre_drift": {
+        "name": "Verschuiving zwaaicirkel",
+        "state_attributes": {
+          "drift_m": {
+            "name": "Verschuiving"
+          },
+          "drift_bearing": {
+            "name": "Richting verschuiving"
+          },
+          "status": {
+            "name": "Status",
+            "state": {
+              "no_baseline": "Nog geen referentie",
+              "ok": "OK",
+              "not_assessable": "Niet te beoordelen",
+              "warning": "Verschoven"
+            }
+          }
+        }
+      },
       "awa_out_of_window": {
         "name": "Windhoek buiten venster",
         "state_attributes": {
@@ -750,6 +784,12 @@
     "notify_wind_shift": {
       "message": "🌬️ De wind is {delta}° gedraaid ten opzichte van de referentie."
     },
+    "notify_drag_trend": {
+      "message": "📈 KRABBEN? De afstand tot het anker is de afgelopen {minutes} minuten met {rise} toegenomen. Controleer het anker."
+    },
+    "notify_centre_drift": {
+      "message": "🧭 VERSCHUIVING? Het midden van de zwaaicirkel is sinds de eerste meting {distance} richting {bearing}° verschoven. Controleer de ankerpositie."
+    },
     "notify_fallback": {
       "message": "De windgevormde zone is teruggevallen op een cirkel ({reason})."
     },
@@ -827,6 +867,12 @@
     },
     "reason_wind_shift": {
       "message": "windshift"
+    },
+    "reason_drag_trend": {
+      "message": "afstand tot anker neemt toe"
+    },
+    "reason_centre_drift": {
+      "message": "zwaaicirkel verschoven"
     },
     "reason_gps_unavailable": {
       "message": "GPS niet beschikbaar"
