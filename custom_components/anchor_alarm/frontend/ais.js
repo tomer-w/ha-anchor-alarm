@@ -53,6 +53,9 @@ export const FIT_COUNT = 3;
 const LABEL_CHAR_PX = 6.5;
 const LABEL_OFFSET_PX = 9;
 const FIT_MARGIN_PX = 28;
+// Above this many boats in a fit (a crowded anchorage), stop zooming out to keep every circle
+// whole: the view would otherwise grow ring by ring to the whole fleet.
+export const FIT_WHOLE_MAX = 10;
 
 /**
  * Points that must be on screen to show boats whole: each position, its hull reach and the
@@ -72,22 +75,44 @@ export function fitExtent(targets) {
 
 /**
  * Points a fit must contain, and the boats it includes: `base` points (zone, own boat), the
- * `targets` in whole, then any `shown` boat whose position lands inside that box, in whole too,
- * so no boat on screen has its hull or circle cut off. Returns {points, targets}.
+ * `targets` in whole, then any `shown` boat whose hull or swing circle reaches into that box, in
+ * whole too, so no boat or circle on screen is cut off. Returns {points, targets}.
  */
-export function fitWhole(base, targets, shown = [], passes = 3) {
+export function fitWhole(base, targets, shown = [], passes = 3, max = FIT_WHOLE_MAX) {
   const included = [...targets];
   const points = [...base, ...fitExtent(targets)];
+  const box = (pts) => {
+    const lats = pts.map((p) => p[0]);
+    const lons = pts.map((p) => p[1]);
+    return { s: Math.min(...lats), n: Math.max(...lats), w: Math.min(...lons), e: Math.max(...lons) };
+  };
+  const extents = new Map(shown.map((t) => [t, fitExtent([t])]));
   for (let pass = 0; pass < passes && points.length; pass++) {
-    const lats = points.map((p) => p[0]);
-    const lons = points.map((p) => p[1]);
-    const [s, n, w, e] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
-    const inside = shown.filter((t) => !included.includes(t) && t.lat >= s && t.lat <= n && t.lon >= w && t.lon <= e);
-    if (!inside.length) break;
+    const b = box(points);
+    const inside = shown.filter((t) => {
+      if (included.includes(t)) return false;
+      const o = box(extents.get(t));
+      return o.s <= b.n && o.n >= b.s && o.w <= b.e && o.e >= b.w;
+    });
+    if (!inside.length || included.length + inside.length > max) break;
     included.push(...inside);
-    points.push(...fitExtent(inside));
+    for (const t of inside) points.push(...extents.get(t));
   }
   return { points, targets: included };
+}
+
+/** Boats (not in `exclude`) whose hull or circle box is cut by the view {s, n, w, e}. */
+export function cutByView(view, shown, exclude = []) {
+  return shown.filter((t) => {
+    if (exclude.includes(t)) return false;
+    const pts = fitExtent([t]);
+    const lats = pts.map((p) => p[0]);
+    const lons = pts.map((p) => p[1]);
+    const [s, n, w, e] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+    const overlaps = s <= view.n && n >= view.s && w <= view.e && e >= view.w;
+    const inside = s >= view.s && n <= view.n && w >= view.w && e <= view.e;
+    return overlaps && !inside;
+  });
 }
 
 /**

@@ -30,6 +30,8 @@ import {
   fitTargets,
   heatPalette,
   historyLayers,
+  FIT_WHOLE_MAX,
+  cutByView,
   fitExtent,
   fitPadding,
   fitWhole,
@@ -561,6 +563,24 @@ test("default fit takes in whole every boat that lands in view, not just the nea
   assert.ok(Math.max(...points.map((p) => p[0])) < 36.01, "the far boat does not widen the view");
   // Our boat outside the circle is a base point, so it is always in the fit.
   assert.deepEqual(fitWhole([[36, -5], [36.01, -5.02]], [], []).points, [[36, -5], [36.01, -5.02]]);
+  // A boat just outside the box whose circle reaches in is taken in whole too.
+  const below = { lat: 35.9986, lon: -5, len: 12, circle: { lat: 35.9986, lon: -5, r: 60 } };
+  assert.deepEqual(fitWhole(base, [], [below]).targets, [below]);
+  // A crowded anchorage stops growing at FIT_WHOLE_MAX boats.
+  const fleet = Array.from({ length: 30 }, (_, i) => ({
+    lat: 36 + (i % 6) * 0.0004, lon: -5 + Math.floor(i / 6) * 0.0004, len: 12,
+    circle: { lat: 36 + (i % 6) * 0.0004, lon: -5 + Math.floor(i / 6) * 0.0004, r: 40 },
+  }));
+  assert.ok(fitWhole(base, [], fleet).targets.length <= FIT_WHOLE_MAX);
+});
+
+test("a boat counts as cut off only when the view shows part of it", () => {
+  const view = { s: 35.999, n: 36.001, w: -5.001, e: -4.999 };
+  const inside = { lat: 36, lon: -5, len: 10 };
+  const edge = { lat: 35.999, lon: -5, len: 10, circle: { lat: 35.999, lon: -5, r: 40 } };
+  const away = { lat: 36.01, lon: -5, len: 10 };
+  assert.deepEqual(cutByView(view, [inside, edge, away]), [edge]);
+  assert.deepEqual(cutByView(view, [edge], [edge]), []);
 });
 
 test("AIS labels are drawn last, over a halo", () => {

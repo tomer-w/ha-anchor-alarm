@@ -403,10 +403,31 @@ export class AnchorZoneMap {
     const key = `${this.sessionId}|${this.data.zone ? this.data.zone.radius : ""}|${nearby.length > 0}`;
     if (!force && this.userMoved) return;
     const area = this.fitArea(nearby);
-    // Same view as before: refit only once something that must be seen (our boat outside the
-    // circle, a neighbour's circle that appeared or grew) no longer fits.
-    if (!force && this.fitted === key && (!area || this.inView(area.bounds))) return;
+    // Refit only once something that must be seen (our boat outside the circle, a neighbour's
+    // circle that appeared or grew) no longer fits. A new session or zone (drop, fall back, set)
+    // keeps a view that already shows everything, unless it would now be clearly too wide.
+    if (!force && area && this.inView(area)) {
+      if (this.fitted === key) return;
+      const pad = this.fitPad(area.targets);
+      const zoom = this.map.getBoundsZoom(area.bounds, false, L.point(pad.topLeft).add(pad.bottomRight));
+      if (Math.min(zoom, MAX_ZOOM) <= this.map.getZoom() + 1) {
+        this.fitted = key;
+        return;
+      }
+    }
+    if (!force && this.fitted === key && !area) return;
     if (this.fitBounds(area)) this.fitted = key;
+  }
+
+  shownTargets() {
+    return this.ais && this.showAis ? this.ais.targets.filter((t) => AIS.targetOpacity(this.aisAge(t)) > 0) : [];
+  }
+
+  // Shown boats whose hull or circle the current view cuts off.
+  cutTargets(exclude) {
+    const b = this.map.getBounds();
+    const view = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
+    return AIS.cutByView(view, this.shownTargets(), exclude);
   }
 
   // Points the default view always contains: the zone with some room, and our boat.
@@ -429,8 +450,7 @@ export class AnchorZoneMap {
 
   // Bounds (and the boats they include) for a fit: see AIS.fitWhole.
   fitArea(targets) {
-    const shown = this.ais && this.showAis ? this.ais.targets.filter((t) => AIS.targetOpacity(this.aisAge(t)) > 0) : [];
-    const { points, targets: included } = AIS.fitWhole(this.basePoints(), targets, shown);
+    const { points, targets: included } = AIS.fitWhole(this.basePoints(), targets, this.shownTargets());
     if (!points.length) return null;
     return { bounds: L.latLngBounds(points), targets: included };
   }
@@ -446,27 +466,41 @@ export class AnchorZoneMap {
     };
   }
 
-  // True while the bounds sit inside the visible map, with a little room to spare.
-  inView(bounds) {
+  // True while the fit area sits inside the visible map with a little room to spare, our boat
+  // has room for its whole marker, and no shown boat's circle is cut off.
+  inView(area) {
     const size = this.map.getSize();
     if (!size.x || !size.y) return true;
-    const nw = this.map.latLngToContainerPoint(bounds.getNorthWest());
-    const se = this.map.latLngToContainerPoint(bounds.getSouthEast());
-    const m = IN_VIEW_MARGIN_PX;
-    return nw.x >= m && nw.y >= m && se.x <= size.x - m && se.y <= size.y - m;
+    const within = (latlng, m) => {
+      const p = this.map.latLngToContainerPoint(latlng);
+      return p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m;
+    };
+    if (!within(area.bounds.getNorthWest(), IN_VIEW_MARGIN_PX)) return false;
+    if (!within(area.bounds.getSouthEast(), IN_VIEW_MARGIN_PX)) return false;
+    const bow = this.data && this.data.bow;
+    if (bow && !within(L.latLng(bow.latitude, bow.longitude), OWN_MARKER_PAD_PX)) return false;
+    return area.targets.length >= AIS.FIT_WHOLE_MAX || !this.cutTargets(area.targets).length;
   }
 
   fitBounds(area) {
     if (!area) return false;
-    const pad = this.fitPad(area.targets);
-    this.programmatic(() =>
-      this.map.fitBounds(area.bounds, {
-        animate: false,
-        maxZoom: MAX_ZOOM,
-        paddingTopLeft: pad.topLeft,
-        paddingBottomRight: pad.bottomRight,
-      }),
-    );
+    for (let pass = 0; ; pass++) {
+      const pad = this.fitPad(area.targets);
+      this.programmatic(() =>
+        this.map.fitBounds(area.bounds, {
+          animate: false,
+          maxZoom: MAX_ZOOM,
+          paddingTopLeft: pad.topLeft,
+          paddingBottomRight: pad.bottomRight,
+        }),
+      );
+      // The map is usually wider or taller than the fitted box: take in whole any boat whose
+      // circle reaches into that extra room, then fit again.
+      if (pass >= 2) break;
+      const cut = this.cutTargets(area.targets);
+      if (!cut.length || area.targets.length + cut.length > AIS.FIT_WHOLE_MAX) break;
+      area = this.fitArea([...area.targets, ...cut]);
+    }
     this.userMoved = false;
     return true;
   }
@@ -492,7 +526,7 @@ export class AnchorZoneMap {
   fitAllAis() {
     if (!this.map || !this.data || !this.ais) return;
     const shown = this.ais.targets.filter((t) => AIS.targetOpacity(this.aisAge(t)) > 0);
-    this.fitBounds(this.fitArea(shown));
+    this.fitBounds(this.fitArea(this.shownTargets()));
     this.draw();
   }
 
