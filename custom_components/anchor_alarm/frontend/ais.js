@@ -53,9 +53,6 @@ export const FIT_COUNT = 3;
 const LABEL_CHAR_PX = 6.5;
 const LABEL_OFFSET_PX = 9;
 const FIT_MARGIN_PX = 28;
-// Above this many boats in a fit (a crowded anchorage), stop zooming out to keep every circle
-// whole: the view would otherwise grow ring by ring to the whole fleet.
-export const FIT_WHOLE_MAX = 10;
 
 /**
  * Points that must be on screen to show boats whole: each position, its hull reach and the
@@ -76,9 +73,11 @@ export function fitExtent(targets) {
 /**
  * Points a fit must contain, and the boats it includes: `base` points (zone, own boat), the
  * `targets` in whole, then any `shown` boat whose hull or swing circle reaches into that box, in
- * whole too, so no boat or circle on screen is cut off. Returns {points, targets}.
+ * whole too, so no boat or circle on screen is cut off. Repeats until nothing more reaches in;
+ * `shown` is the capped list of boats on the map, so this ends after at most that many boats.
+ * Returns {points, targets}.
  */
-export function fitWhole(base, targets, shown = [], passes = 3, max = FIT_WHOLE_MAX) {
+export function fitWhole(base, targets, shown = []) {
   const included = [...targets];
   const points = [...base, ...fitExtent(targets)];
   const box = (pts) => {
@@ -87,14 +86,14 @@ export function fitWhole(base, targets, shown = [], passes = 3, max = FIT_WHOLE_
     return { s: Math.min(...lats), n: Math.max(...lats), w: Math.min(...lons), e: Math.max(...lons) };
   };
   const extents = new Map(shown.map((t) => [t, fitExtent([t])]));
-  for (let pass = 0; pass < passes && points.length; pass++) {
+  while (points.length) {
     const b = box(points);
     const inside = shown.filter((t) => {
       if (included.includes(t)) return false;
       const o = box(extents.get(t));
       return o.s <= b.n && o.n >= b.s && o.w <= b.e && o.e >= b.w;
     });
-    if (!inside.length || included.length + inside.length > max) break;
+    if (!inside.length) break;
     included.push(...inside);
     for (const t of inside) points.push(...extents.get(t));
   }

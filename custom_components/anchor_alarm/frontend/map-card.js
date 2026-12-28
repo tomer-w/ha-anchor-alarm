@@ -479,12 +479,12 @@ export class AnchorZoneMap {
     if (!within(area.bounds.getSouthEast(), IN_VIEW_MARGIN_PX)) return false;
     const bow = this.data && this.data.bow;
     if (bow && !within(L.latLng(bow.latitude, bow.longitude), OWN_MARKER_PAD_PX)) return false;
-    return area.targets.length >= AIS.FIT_WHOLE_MAX || !this.cutTargets(area.targets).length;
+    return !this.cutTargets(area.targets).length;
   }
 
   fitBounds(area) {
     if (!area) return false;
-    for (let pass = 0; ; pass++) {
+    for (;;) {
       const pad = this.fitPad(area.targets);
       this.programmatic(() =>
         this.map.fitBounds(area.bounds, {
@@ -495,10 +495,10 @@ export class AnchorZoneMap {
         }),
       );
       // The map is usually wider or taller than the fitted box: take in whole any boat whose
-      // circle reaches into that extra room, then fit again.
-      if (pass >= 2) break;
+      // circle reaches into that extra room, then fit again. Each round adds at least one of
+      // the (capped) shown boats, so this ends.
       const cut = this.cutTargets(area.targets);
-      if (!cut.length || area.targets.length + cut.length > AIS.FIT_WHOLE_MAX) break;
+      if (!cut.length) break;
       area = this.fitArea([...area.targets, ...cut]);
     }
     this.userMoved = false;

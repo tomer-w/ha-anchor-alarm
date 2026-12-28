@@ -30,7 +30,6 @@ import {
   fitTargets,
   heatPalette,
   historyLayers,
-  FIT_WHOLE_MAX,
   cutByView,
   fitExtent,
   fitPadding,
@@ -566,12 +565,17 @@ test("default fit takes in whole every boat that lands in view, not just the nea
   // A boat just outside the box whose circle reaches in is taken in whole too.
   const below = { lat: 35.9986, lon: -5, len: 12, circle: { lat: 35.9986, lon: -5, r: 60 } };
   assert.deepEqual(fitWhole(base, [], [below]).targets, [below]);
-  // A crowded anchorage stops growing at FIT_WHOLE_MAX boats.
+  // A crowd of overlapping circles is taken in boat by boat until none is cut off.
   const fleet = Array.from({ length: 30 }, (_, i) => ({
     lat: 36 + (i % 6) * 0.0004, lon: -5 + Math.floor(i / 6) * 0.0004, len: 12,
     circle: { lat: 36 + (i % 6) * 0.0004, lon: -5 + Math.floor(i / 6) * 0.0004, r: 40 },
   }));
-  assert.ok(fitWhole(base, [], fleet).targets.length <= FIT_WHOLE_MAX);
+  const crowd = fitWhole(base, [], fleet);
+  assert.equal(crowd.targets.length, fleet.length);
+  const lats = crowd.points.map((p) => p[0]);
+  const lons = crowd.points.map((p) => p[1]);
+  const view = { s: Math.min(...lats), n: Math.max(...lats), w: Math.min(...lons), e: Math.max(...lons) };
+  assert.deepEqual(cutByView(view, fleet), []);
 });
 
 test("a boat counts as cut off only when the view shows part of it", () => {
