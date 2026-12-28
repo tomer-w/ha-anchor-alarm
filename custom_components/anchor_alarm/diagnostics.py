@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from . import const as c, dashboard
 from .runtime import AnchorConfigEntry
@@ -80,6 +81,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: AnchorC
                 "count": len(runtime.samples.samples),
                 "fault": runtime.samples_fault,
             },
+            "rolling_track": runtime.track.diagnostics(dt_util.utcnow().timestamp()),
             "ais_enabled": runtime.ais_enabled,
             "ais": runtime.ais.diagnostics() if runtime.ais is not None else None,
             "store_fault": runtime.store_fault,

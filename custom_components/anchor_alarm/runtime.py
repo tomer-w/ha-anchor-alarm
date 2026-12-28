@@ -41,6 +41,7 @@ from .receiver_clock import (
 )
 from .samples import SampleBuffer
 from .storage import CHECKPOINT_DELAY, CorruptStore, samples_store, session_store
+from .track import RollingTrack, TrackWindow, merge_window
 
 _LOGGER = logging.getLogger(__name__)
 _monotonic = time.monotonic
@@ -132,6 +133,8 @@ class BoatRuntime:
         self.entry = entry
         self.engine = WatchEngine(settings_from_entry(entry))
         self.samples = SampleBuffer()
+        self.track = RollingTrack(dt_util.utcnow().timestamp())
+        self._tracked_seq = -1
         self.receiver_clock = ReceiverClock()
         self.stale_reports = 0
         self.notifier = NotificationDispatcher(hass, self)
@@ -638,7 +641,40 @@ class BoatRuntime:
         async_dispatcher_send(self.hass, self.signal)
 
     @callback
+    def _record_track(self, snap: Snapshot) -> None:
+        """Feed the in-memory rolling track from each new accepted fix, in every mode."""
+        fix = self.engine.fresh_fix(self.now())
+        if fix is None:
+            self.track.mark_break()
+            return
+        if fix.seq == self._tracked_seq or snap.bow_lat is None or snap.bow_lon is None:
+            return
+        self._tracked_seq = fix.seq
+        self.track.add(
+            fix.utc.timestamp(),
+            fix.latitude,
+            fix.longitude,
+            snap.bow_lat,
+            snap.bow_lon,
+            offset_applied=not snap.offset_unapplied,
+            heading=snap.true_heading,
+            accuracy=fix.accuracy,
+            low_accuracy=snap.low_accuracy,
+        )
+
+    def track_window(self, t0: float, t1: float) -> TrackWindow:
+        """Merged track for UTC timestamps ``[t0, t1]``: the current session's stored track first,
+        then the in-memory rolling track. Holds coordinates: never log or store the points.
+        """
+        session_id = self.engine.session.session_id
+        stored = (
+            self.samples.samples if session_id is not None and self.samples.session_id == session_id else ()
+        )
+        return merge_window(stored, self.track, t0, t1)
+
+    @callback
     def _record_sample(self, snap: Snapshot) -> None:
+        self._record_track(snap)
         fix = self.engine.fresh_fix(self.now())
         if not self.engine.armed or fix is None or fix.seq == self._sampled_seq:
             if self.engine.armed and snap.gps_stale:

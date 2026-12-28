@@ -601,6 +601,38 @@ async def test_corrupt_store_raises_repair(hass: HomeAssistant, clock: FakeClock
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_rolling_track_fills_while_idle_and_starts_empty(hass: HomeAssistant, clock: FakeClock) -> None:
+    from custom_components.anchor_alarm.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    assert runtime.snapshot.mode == c.MODE_IDLE
+    for i in range(1, 7):
+        await move(hass, clock, 90, 5 * i, dt=10)
+    track = runtime.track
+    assert len(track) >= 6
+    assert track.points[0].flags.startswith("b")
+    assert not any("b" in p.flags for p in list(track.points)[1:])
+    assert len(runtime.samples.samples) == 0  # the stored track still holds armed sessions only
+    now_ts = dt_util.utcnow().timestamp()
+    window = runtime.track_window(now_ts - 3600, now_ts)
+    assert window.coverage["bins"] == len(track)
+    assert window.coverage["sources"] == {"stored": 0, "memory": len(track)}
+    assert window.coverage["gap_reason"] == "restart"
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["rolling_track"]["points"] == len(track)
+    assert diag["rolling_track"]["span_s"] == pytest.approx(track.newest_ts - track.oldest_ts)
+    assert str(round(LAT, 3)) not in str(diag["rolling_track"])
+
+    hass.states.async_remove(TRACKER)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(entry.runtime_data.track) == 0
+    await move(hass, clock, 90, 40, dt=10)
+    assert [p.flags for p in entry.runtime_data.track.points] == ["b"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_diagnostics_redacts(hass: HomeAssistant, clock: FakeClock) -> None:
     from custom_components.anchor_alarm.diagnostics import async_get_config_entry_diagnostics
 

@@ -166,6 +166,34 @@ SAMPLE_INTERVAL_S = 10.0
 SAMPLE_MAX_AGE_S = 12 * 3600.0
 SAMPLE_MAX_COUNT = 4320
 
+# In-memory rolling track (all modes, never persisted) and the merged track window.
+TRACK_INTERVAL_S = 10.0
+TRACK_MAX_AGE_S = 2 * 3600.0
+TRACK_MAX_POINTS = 720
+# Consecutive points further apart than this start a new segment (break flag).
+TRACK_GAP_S = 60.0
+TRACK_MAX_SPEED_MS = 6.0
+TRACK_REJECT_ACCURACY_M = ACCURACY_LIMIT_M
+TRACK_LOW_ACCURACY_WEIGHT = 0.25
+# After this many consecutive jump rejections the next point is accepted as a new segment.
+TRACK_MAX_REJECTS = 3
+TRACK_INTERP_MAX_S = 30.0
+
+# Circle fit and its gates.
+FIT_MAX_ITERATIONS = 5
+FIT_STEP_STOP_M = 0.01
+FIT_MIN_OBSERVATION_S = 10 * 60.0
+FIT_MIN_ARC_DEG = 40.0
+FIT_MAX_RMS_M = 4.0
+FIT_SAGITTA_RMS_FACTOR = 3.0
+FIT_MIN_RADIUS_M = 8.0
+FIT_MAX_RADIUS_M = 250.0
+FIT_SHORT_LOCK_UNKNOWN_RODE_M = 30.0
+FIT_STABILITY_M = 3.0
+FIT_SUB_FIT_OFFSETS_S = (180.0, 120.0, 60.0, 0.0)
+CONFIDENCE_HIGH = 0.5
+CONFIDENCE_MEDIUM = 0.2
+
 EVENT_LEVEL_CHANGED = "anchor_alarm_level_changed"
 EVENT_AIS_WARNING = "anchor_alarm_ais_warning"
 
