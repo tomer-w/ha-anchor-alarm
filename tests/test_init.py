@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta
 import logging
+import re
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -21,6 +22,42 @@ from custom_components.anchor_alarm import const as c
 from custom_components.anchor_alarm.geometry import destination
 
 from .conftest import LAT, LON, TRACKER, FakeClock, set_fix, setup_boat
+
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+
+
+def _numbers(data) -> list[float]:
+    """Every number in a structure, including numbers inside strings."""
+    if isinstance(data, bool):
+        return []
+    if isinstance(data, (int, float)):
+        return [float(data)]
+    if isinstance(data, dict):
+        return [n for key, value in data.items() for n in _numbers(key) + _numbers(value)]
+    if isinstance(data, (list, tuple, set)):
+        return [n for item in data for n in _numbers(item)]
+    if isinstance(data, str):
+        return [float(m) for m in _NUMBER.findall(data)]
+    return []
+
+
+def assert_no_position(data, *positions: tuple[float, float]) -> None:
+    """Fail if a position leaks into ``data``.
+
+    A position leaks when both its latitude and longitude appear (to about 1 cm), or when either
+    coordinate with distinctive decimals appears on its own. Round values such as 36.0 alone are
+    not treated as leaks, since distances and angles can share them.
+    """
+    numbers = _numbers(data)
+
+    def present(value: float) -> bool:
+        return any(abs(n - value) < 1e-7 for n in numbers)
+
+    for lat, lon in positions:
+        assert not (present(lat) and present(lon)), (lat, lon)
+        for value in (lat, lon):
+            if abs(value - round(value, 2)) > 1e-6:
+                assert not present(value), value
 
 
 def eid(hass: HomeAssistant, platform: str, key: str, entry) -> str:
@@ -622,7 +659,7 @@ async def test_rolling_track_fills_while_idle_and_starts_empty(hass: HomeAssista
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["rolling_track"]["points"] == len(track)
     assert diag["rolling_track"]["span_s"] == pytest.approx(track.newest_ts - track.oldest_ts)
-    assert str(round(LAT, 3)) not in str(diag["rolling_track"])
+    assert_no_position(diag["rolling_track"], (LAT, LON))
 
     hass.states.async_remove(TRACKER)
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -987,7 +1024,7 @@ async def test_fix_drop_from_track_window(hass: HomeAssistant, clock: FakeClock,
     assert [d["action"] for d in trace] == ["fix_drop", "fix_drop"]
     assert trace[-1]["minutes_earlier"] == pytest.approx(1)
     assert not any(key in d for d in trace for key in ("lat", "lon", "latitude", "longitude"))
-    assert str(round(LAT, 3)) not in str(trace)
+    assert_no_position(trace, (LAT, LON))
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -1123,7 +1160,7 @@ async def test_centre_drift_baseline_warning_overlay_and_reset(
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["session"]["drift_base_lat"] == "**REDACTED**"
-    assert str(round(baseline[0], 4)) not in str(diag)
+    assert_no_position(diag, baseline)
 
     # The baseline survives a restart.
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -1152,7 +1189,7 @@ async def test_centre_drift_baseline_warning_overlay_and_reset(
     assert overlay["centre"]["latitude"] == pytest.approx(drift.centre[0])
     trace = runtime.recent_decisions()
     assert any(d.get("drift_status") == c.DRIFT_WARNING for d in trace)
-    assert str(round(baseline[0], 4)) not in str(trace)
+    assert_no_position(trace, baseline)
 
     # Moving the anchor point starts the baseline again (fix_drop does the same, see test_engine).
     await hass.services.async_call(
@@ -1274,9 +1311,9 @@ async def test_estimate_anchor_and_apply(hass: HomeAssistant, clock: FakeClock, 
     from custom_components.anchor_alarm.diagnostics import async_get_config_entry_diagnostics
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    for value in (response["latitude"], response["longitude"], wrong[0], wrong[1]):
-        assert str(round(value, 4)) not in str(trace)
-        assert str(round(value, 4)) not in str(diag)
+    proposed = (response["latitude"], response["longitude"])
+    assert_no_position(trace, proposed, wrong)
+    assert_no_position(diag, proposed, wrong)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
