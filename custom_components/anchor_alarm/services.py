@@ -54,6 +54,7 @@ FIX_DROP_SCHEMA = vol.Schema(
         ),
     }
 )
+APPLY_ESTIMATE_SCHEMA = vol.Schema({**TARGET, vol.Required("proposal_id"): cv.string})
 
 
 def _as_list(value: Any) -> list[str]:
@@ -158,6 +159,25 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
         return result if call.return_response else None
 
+    async def estimate_anchor(call: ServiceCall) -> ServiceResponse:
+        return await (await _runtime(hass, call)).async_estimate_anchor()
+
+    async def apply_anchor_estimate(call: ServiceCall) -> ServiceResponse:
+        result = await (await _runtime(hass, call)).async_apply_estimate(
+            call.data["proposal_id"], call.context
+        )
+        return result if call.return_response else None
+
+    hass.services.async_register(
+        DOMAIN, "estimate_anchor", estimate_anchor, BASE_SCHEMA, supports_response=SupportsResponse.ONLY
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "apply_anchor_estimate",
+        apply_anchor_estimate,
+        APPLY_ESTIMATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN, "fix_drop", fix_drop, FIX_DROP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )

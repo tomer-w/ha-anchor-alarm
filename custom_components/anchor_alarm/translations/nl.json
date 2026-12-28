@@ -939,6 +939,15 @@
     },
     "fix_drop_time_required": {
       "message": "Geef precies één van time of minutes_earlier op."
+    },
+    "proposal_expired": {
+      "message": "De ankerschatting is verlopen. Controleer de ankerpositie opnieuw."
+    },
+    "session_changed": {
+      "message": "De ankerpositie is sinds de schatting veranderd. Controleer de ankerpositie opnieuw."
+    },
+    "drag_suspected": {
+      "message": "De boot krabt mogelijk. Controleer het anker; het alarm is niet opnieuw gecentreerd."
     }
   },
   "services": {
@@ -1109,6 +1118,38 @@
         "minutes_earlier": {
           "name": "Minuten eerder",
           "description": "Hoeveel minuten voor het vastgelegde laten vallen het anker uitging."
+        }
+      }
+    },
+    "estimate_anchor": {
+      "name": "Ankerpositie schatten",
+      "description": "Schat waar het anker echt ligt, uit het zwaaien van de boot (cirkelpassing) of een gestrekte ketting bij constante wind. Alleen voor anker. Geeft het voorstel met methode, afstand en peiling vanaf het alarmmiddelpunt en betrouwbaarheid, de reden voor te weinig gegevens, of dat de boot mogelijk krabt. Er verandert niets tot het voorstel wordt toegepast.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Het apparaat van de boot."
+        },
+        "entity_id": {
+          "name": "Entiteit",
+          "description": "Een willekeurige entiteit van de boot."
+        }
+      }
+    },
+    "apply_anchor_estimate": {
+      "name": "Ankerschatting toepassen",
+      "description": "Verplaatst het alarmmiddelpunt naar een voorgestelde ankerpositie. Kettinglengte en straal blijven gelijk. Het voorstel moet jonger dan 5 minuten zijn en van hetzelfde ankeren; het wordt geweigerd als de boot mogelijk krabt.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Het apparaat van de boot."
+        },
+        "entity_id": {
+          "name": "Entiteit",
+          "description": "Een willekeurige entiteit van de boot."
+        },
+        "proposal_id": {
+          "name": "Voorstel",
+          "description": "De voorstel-ID uit Ankerpositie schatten."
         }
       }
     }

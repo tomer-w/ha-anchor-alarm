@@ -939,6 +939,15 @@
     },
     "fix_drop_time_required": {
       "message": "Gib genau eines von time oder minutes_earlier an."
+    },
+    "proposal_expired": {
+      "message": "Die Ankerschätzung ist abgelaufen. Prüfe die Ankerposition erneut."
+    },
+    "session_changed": {
+      "message": "Die Ankerposition hat sich seit der Schätzung geändert. Prüfe die Ankerposition erneut."
+    },
+    "drag_suspected": {
+      "message": "Das Boot könnte slippen. Prüfe den Anker; der Alarm wurde nicht neu zentriert."
     }
   },
   "services": {
@@ -1109,6 +1118,38 @@
         "minutes_earlier": {
           "name": "Minuten früher",
           "description": "Wie viele Minuten vor dem aufgezeichneten Ankerwerfen der Anker gefallen ist."
+        }
+      }
+    },
+    "estimate_anchor": {
+      "name": "Ankerposition schätzen",
+      "description": "Schätzt, wo der Anker wirklich liegt, aus dem Schwojen des Boots (Kreisanpassung) oder einer gestreckten Kette bei stetigem Wind. Nur vor Anker. Liefert den Vorschlag mit Methode, Entfernung und Peilung vom Alarmmittelpunkt und Zuverlässigkeit, den Grund für zu wenige Daten oder dass das Boot slippen könnte. Nichts ändert sich, bis der Vorschlag übernommen wird.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Das Boot-Gerät."
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Eine beliebige Entität des Boots."
+        }
+      }
+    },
+    "apply_anchor_estimate": {
+      "name": "Ankerschätzung übernehmen",
+      "description": "Verschiebt den Alarmmittelpunkt auf eine vorgeschlagene Ankerposition. Kettenlänge und Radius bleiben gleich. Der Vorschlag muss jünger als 5 Minuten sein und vom selben Ankermanöver stammen; er wird abgelehnt, wenn das Boot slippen könnte.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Das Boot-Gerät."
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Eine beliebige Entität des Boots."
+        },
+        "proposal_id": {
+          "name": "Vorschlag",
+          "description": "Die Vorschlags-ID aus „Ankerposition schätzen“."
         }
       }
     }

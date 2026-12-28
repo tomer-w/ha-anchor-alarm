@@ -8,12 +8,14 @@ const [
   { language, translate },
   AIS,
   FIX,
+  EST,
 ] = await Promise.all([
   import(`./leaflet/leaflet.esm.min.js${VERSION_QUERY}`),
   import(`./geo.js${VERSION_QUERY}`),
   import(`./i18n.js${VERSION_QUERY}`),
   import(`./ais.js${VERSION_QUERY}`),
   import(`./fixdrop.js${VERSION_QUERY}`),
+  import(`./estimate.js${VERSION_QUERY}`),
 ]);
 
 const CSS_URL = new URL(`./leaflet/leaflet.css${VERSION_QUERY}`, import.meta.url).href;
@@ -32,6 +34,7 @@ const MAX_ZOOM = 19;
 const MODES = ["heatmap", "track", "both"];
 const FIX_MODES = ["dropped", "anchored"];
 const FIX_COLOR = "#e8590c";
+const EST_COLOR = "#2b8a3e";
 
 const STYLE = `
   :host { display: block; }
@@ -67,6 +70,7 @@ const STYLE = `
   .sheet button.primary { background: ${FIX_COLOR}; border-color: transparent; color: #fff; }
   .sheet button:disabled { opacity: 0.5; cursor: default; }
   .sheet .note { color: var(--secondary-text-color); font-size: 12px; }
+  .sheet button.primary.est { background: ${EST_COLOR}; }
 `;
 
 export class AnchorZoneMap {
@@ -82,8 +86,11 @@ export class AnchorZoneMap {
     this.bar = this.root.querySelector(".bar");
     this.sheet = this.root.querySelector(".sheet");
     this.fix = null; // fix-drop sheet: {payload, range, index, busy, error}
+    this.est = null; // check-anchor sheet: {result, receivedAt, busy, error}
     this.onFixKey = (ev) => {
-      if (ev.key === "Escape" && this.fix) this.closeFix();
+      if (ev.key !== "Escape") return;
+      if (this.fix) this.closeFix();
+      if (this.est) this.closeEstimate();
     };
     this.titleEl = this.root.querySelector(".title");
     this.badgeEl = this.root.querySelector(".badge");
@@ -146,6 +153,7 @@ export class AnchorZoneMap {
       this.loadingEl.textContent = this.t("loading");
       this.renderBar();
       if (this.fix) this.renderSheet();
+      if (this.est) this.renderEstimate();
     }
     const state = hass.states[this.config.entity];
     if (!state) {
@@ -198,6 +206,7 @@ export class AnchorZoneMap {
     clearInterval(this.poll);
     this.poll = null;
     if (this.fix) this.closeFix();
+    if (this.est) this.closeEstimate();
   }
 
   startPolling() {
@@ -356,6 +365,7 @@ export class AnchorZoneMap {
       }
       this.data = res;
       if (this.fix && !FIX_MODES.includes(res.mode)) this.closeFix();
+      if (this.est && res.mode !== "anchored") this.closeEstimate();
       outcome = "received";
     } catch (_err) {
       this.data = null;
@@ -505,11 +515,17 @@ export class AnchorZoneMap {
       }
     }
     const d = this.data;
-    if (d && FIX_MODES.includes(d.mode) && !this.fix) {
+    if (d && FIX_MODES.includes(d.mode) && !this.fix && !this.est) {
       const fix = el("button", this.t("fixDrop"));
       fix.dataset.act = "fix-drop";
       fix.addEventListener("click", () => this.openFix());
       nodes.push(fix);
+    }
+    if (d && d.mode === "anchored" && !this.fix && !this.est) {
+      const check = el("button", this.t("estimateCheck"));
+      check.dataset.act = "estimate";
+      check.addEventListener("click", () => this.openEstimate());
+      nodes.push(check);
     }
     const info = el("span", "", "info");
     const add = (text, className) => {
@@ -606,6 +622,7 @@ export class AnchorZoneMap {
     if (d.drift) this.drawDrift(ctx, d.drift);
     if (d.anchor) this.drawAnchor(ctx, d.anchor);
     if (this.fix && this.fix.payload) this.drawFix(ctx);
+    if (this.est && this.est.result) this.drawEstimate(ctx);
     if (d.bow) this.drawBoat(ctx, d.bow, color);
   }
 
@@ -1077,7 +1094,7 @@ export class AnchorZoneMap {
   // ------------------------------------------------------------ fix-drop sheet
   async openFix() {
     const entryId = this.state && this.state.attributes.entry_id;
-    if (!entryId || this.fix) return;
+    if (!entryId || this.fix || this.est) return;
     const fix = { payload: null, range: null, index: 0, busy: true, error: null };
     this.fix = fix;
     document.addEventListener("keydown", this.onFixKey);
@@ -1252,6 +1269,135 @@ export class AnchorZoneMap {
       ctx.lineWidth = 1;
       ctx.strokeText("⚓", gx, gy);
     }
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------ check-anchor sheet
+  async openEstimate() {
+    const entryId = this.state && this.state.attributes.entry_id;
+    if (!entryId || this.fix || this.est) return;
+    const est = { result: null, receivedAt: 0, busy: true, error: null };
+    this.est = est;
+    document.addEventListener("keydown", this.onFixKey);
+    this.renderBar();
+    this.renderEstimate();
+    try {
+      const result = await this._hass.callWS({ type: "anchor_alarm/estimate_anchor", entry_id: entryId });
+      if (this.est !== est) return;
+      est.result = result;
+      est.receivedAt = Date.now();
+    } catch (err) {
+      if (this.est !== est) return;
+      est.error = this.t("estimateFailed", { error: (err && (err.message || err.code)) || "?" });
+    }
+    est.busy = false;
+    this.renderEstimate();
+    this.draw();
+  }
+
+  closeEstimate() {
+    this.est = null;
+    document.removeEventListener("keydown", this.onFixKey);
+    this.sheet.hidden = true;
+    this.sheet.replaceChildren();
+    this.renderBar();
+    this.draw();
+  }
+
+  async applyEstimate() {
+    const est = this.est;
+    if (!est || !est.result || !est.result.proposal_id || est.busy) return;
+    est.busy = true;
+    est.error = null;
+    this.renderEstimate();
+    try {
+      await this._hass.callService("anchor_alarm", "apply_anchor_estimate", {
+        entity_id: this.config.entity,
+        proposal_id: est.result.proposal_id,
+      });
+      if (this.est === est) this.closeEstimate();
+      this.scheduleFetch(true);
+    } catch (err) {
+      if (this.est !== est) return;
+      est.busy = false;
+      est.error = this.t("estimateFailed", { error: (err && (err.message || err.code)) || "?" });
+      this.renderEstimate();
+    }
+  }
+
+  renderEstimate() {
+    // Built with DOM nodes and textContent, like the bar.
+    const est = this.est;
+    if (!est) return;
+    const el = (tag, text, className) => {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    };
+    const nodes = [el("strong", this.t("estimateTitle"))];
+    if (!est.result && est.busy) nodes.push(el("div", this.t("estimateLoading"), "note"));
+    const info = EST.describe(est.result);
+    if (info) {
+      info.lines.forEach((line, i) => {
+        const vars = EST.resolveVars(line.vars, (k) => this.t(k), (m) => this.formatLength(m));
+        const last = info.kind === "ok" && i === info.lines.length - 1;
+        nodes.push(el("div", this.t(line.key, vars), info.kind === "drag" ? "warn" : last ? "note" : ""));
+      });
+    }
+    const row = el("div", "", "row");
+    const cancel = el("button", this.t("estimateCancel"));
+    cancel.dataset.act = "estimate-cancel";
+    cancel.addEventListener("click", () => this.closeEstimate());
+    row.append(el("span", "", "grow"), cancel);
+    if (info && info.kind === "ok" && info.canApply) {
+      const apply = el("button", this.t("estimateApply"), "primary est");
+      apply.dataset.act = "estimate-apply";
+      apply.disabled = est.busy || EST.secondsLeft(est.result, est.receivedAt, Date.now()) <= 0;
+      apply.addEventListener("click", () => this.applyEstimate());
+      row.append(apply);
+    }
+    nodes.push(row);
+    if (est.error) nodes.push(el("div", est.error, "warn"));
+    this.sheet.replaceChildren(...nodes);
+    this.sheet.hidden = false;
+  }
+
+  // The proposed anchor (hollow), the fitted swing circle (dashed) and a dashed line from the current centre.
+  drawEstimate(ctx) {
+    const o = EST.overlay(this.est.result);
+    if (!o) return;
+    const [x, y] = this.pt(o.lat, o.lon);
+    ctx.save();
+    ctx.strokeStyle = EST_COLOR;
+    ctx.lineWidth = 2;
+    if (o.circle) {
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(x, y, this.metersToPx(o.lat, o.lon, o.circle), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (o.current) {
+      const [cx, cy] = this.pt(o.current.lat, o.current.lon);
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = "18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1;
+    ctx.strokeText("⚓", x, y);
     ctx.restore();
   }
 }

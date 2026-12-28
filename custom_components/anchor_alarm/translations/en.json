@@ -939,6 +939,15 @@
     },
     "fix_drop_time_required": {
       "message": "Give exactly one of time or minutes_earlier."
+    },
+    "proposal_expired": {
+      "message": "The anchor estimate has expired. Check the anchor position again."
+    },
+    "session_changed": {
+      "message": "The anchor position changed since the estimate. Check the anchor position again."
+    },
+    "drag_suspected": {
+      "message": "The boat may be dragging. Check the anchor; the alarm was not re-centred."
     }
   },
   "services": {
@@ -1109,6 +1118,38 @@
         "minutes_earlier": {
           "name": "Minutes earlier",
           "description": "How many minutes before the recorded drop the anchor went down."
+        }
+      }
+    },
+    "estimate_anchor": {
+      "name": "Estimate anchor position",
+      "description": "Estimate where the anchor really is, from the boat's swing (circle fit) or a stretched chain in steady wind. Anchored only. Returns the proposal with its method, distance and bearing from the alarm centre and confidence, why there is not enough data, or that the boat may be dragging. Nothing changes until the proposal is applied.",
+      "fields": {
+        "device_id": {
+          "name": "Boat",
+          "description": "The boat device."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the boat."
+        }
+      }
+    },
+    "apply_anchor_estimate": {
+      "name": "Apply anchor estimate",
+      "description": "Move the alarm centre to a proposed anchor position. Rode and radius are unchanged. The proposal must be under 5 minutes old, from the same anchoring, and is refused if the boat may be dragging.",
+      "fields": {
+        "device_id": {
+          "name": "Boat",
+          "description": "The boat device."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the boat."
+        },
+        "proposal_id": {
+          "name": "Proposal",
+          "description": "The proposal ID returned by Estimate anchor position."
         }
       }
     }

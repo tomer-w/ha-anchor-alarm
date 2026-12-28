@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -75,11 +77,24 @@ async def _setup(hass: HomeAssistant, options: dict | None = None):
 
 
 async def _run(
-    hass: HomeAssistant, clock: FakeClock, sim, boat, scenario: str, speed: int = 1, times: list | None = None
+    hass: HomeAssistant,
+    clock: FakeClock,
+    sim,
+    boat,
+    scenario: str,
+    speed: int = 1,
+    times: list | None = None,
+    at_phase_end: dict[str, Callable[[], None]] | None = None,
 ):
+    """Play a scenario; ``at_phase_end`` callbacks run on the last frame of their phase."""
     history = []
+    probes = at_phase_end or {}
     sim.scenario_origin = scenario_origin(scenario, ORIGIN)
+    previous = None
     for frame in ScenarioEngine(scenario, sim.scenario_origin, speed).frames():
+        if previous in probes and frame.phase != previous:
+            probes[previous]()
+        previous = frame.phase
         clock.tick(1)
         sim.apply_frame(frame)
         sim.publish()
@@ -91,6 +106,8 @@ async def _run(
         history.append((frame.phase, snap.level, list(snap.reasons), snap))
         if times is not None:
             times.append(dt_util.utcnow().timestamp())
+    if previous in probes:
+        probes[previous]()
     return history
 
 
@@ -280,6 +297,11 @@ async def test_centre_drift_warns_while_inside(hass: HomeAssistant, clock: FakeC
     assert history[-1][3].drift_status == c.DRIFT_WARNING
     assert history[-1][3].drift_m == pytest.approx(15, abs=3)
     assert not any(c.REASON_DRAG_TREND in r for _p, _l, r, _s in history)
+    # Check anchor position refuses to re-centre on a moving swing.
+    result = boat.estimate_payload()
+    assert result["status"] == "drag_suspected"
+    assert "centre_drift" in result["reasons"]
+    assert "latitude" not in result and "proposal_id" not in result
 
 
 async def test_gps_wander_long_no_trend_warnings(hass: HomeAssistant, clock: FakeClock) -> None:
@@ -500,3 +522,83 @@ async def test_idle_restart_keeps_the_last_position(hass: HomeAssistant) -> None
         ORIGIN[0], ORIGIN[1], state.attributes["latitude"], state.attributes["longitude"]
     ) == pytest.approx(100, abs=0.5)
     assert new.values["depth"] == 7.5
+
+
+async def _with_heading(hass: HomeAssistant, sim, boat):
+    sid = sim.entry.entry_id
+    hass.config_entries.async_update_entry(
+        boat.entry,
+        options={**boat.entry.options, c.CONF_HEADING: _eid(hass, "sensor", SIM, f"{sid}:heading")},
+    )
+    await hass.async_block_till_done()
+    return boat.entry.runtime_data  # reloaded because inputs changed
+
+
+async def test_swing_offset_anchor_estimate_finds_the_real_anchor(
+    hass: HomeAssistant, clock: FakeClock
+) -> None:
+    sim, boat = await _setup(hass)
+    history = await _run(hass, clock, sim, boat, "swing_offset_anchor", 1)
+    assert c.LEVEL_CRITICAL not in _levels(history)
+    session = boat.engine.session
+    assert haversine(ORIGIN[0], ORIGIN[1], session.anchor_lat, session.anchor_lon) == pytest.approx(25, abs=2)
+    rode, radius = session.rode, boat.snapshot.radius
+    result = boat.estimate_payload()
+    assert result["status"] == "ok", result
+    assert result["method"] == "swing_fit"
+    assert result["confidence"] in ("high", "medium")
+    assert haversine(ORIGIN[0], ORIGIN[1], result["latitude"], result["longitude"]) < 3
+    assert result["distance_m"] == pytest.approx(25, abs=3)
+    assert result["bearing"] == pytest.approx(180, abs=10)
+    response = await hass.services.async_call(
+        c.DOMAIN,
+        "apply_anchor_estimate",
+        {"entity_id": sim.bound_target(), "proposal_id": result["proposal_id"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert response["shift_m"] == pytest.approx(25, abs=3)
+    assert haversine(ORIGIN[0], ORIGIN[1], session.anchor_lat, session.anchor_lon) < 3
+    assert session.center_overridden
+    assert session.rode == rode and boat.snapshot.radius == pytest.approx(radius)
+
+
+async def test_stretched_chain_estimate_projects_along_the_heading(
+    hass: HomeAssistant, clock: FakeClock
+) -> None:
+    sim, boat = await _setup(hass)
+    boat = await _with_heading(hass, sim, boat)
+    seen: dict[str, dict] = {}
+
+    def probe(name: str) -> Callable[[], None]:
+        return lambda: seen.__setitem__(name, boat.estimate_payload())
+
+    await _run(
+        hass,
+        clock,
+        sim,
+        boat,
+        "stretched_chain",
+        1,
+        at_phase_end={p: probe(p) for p in ("stretched", "short_lock")},
+    )
+    stretched = seen["stretched"]
+    assert stretched["status"] == "ok", stretched
+    assert stretched["method"] == "stretched_chain"
+    assert stretched["reach_m"] == pytest.approx(45, abs=3)
+    assert haversine(ORIGIN[0], ORIGIN[1], stretched["latitude"], stretched["longitude"]) < 5
+    # A short swing well short of the anchor reads as a short lock, never as the anchor.
+    lock = seen["short_lock"]
+    assert lock["status"] == "not_enough_data", lock
+    assert lock["reasons"][0] == "short_lock"
+    assert lock["first_failing"]["name"] == "short_lock"
+
+
+async def test_calm_cluster_has_not_enough_data(hass: HomeAssistant, clock: FakeClock) -> None:
+    sim, boat = await _setup(hass)
+    boat = await _with_heading(hass, sim, boat)
+    await _run(hass, clock, sim, boat, "calm_cluster", 1)
+    result = boat.estimate_payload()
+    assert result["status"] == "not_enough_data", result
+    assert "wind_too_light" in result["reasons"]
+    assert "proposal_id" not in result and "latitude" not in result

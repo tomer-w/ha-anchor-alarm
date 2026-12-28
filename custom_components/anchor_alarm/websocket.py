@@ -21,6 +21,7 @@ def async_setup(hass: HomeAssistant) -> None:
     """Register websocket commands."""
     websocket_api.async_register_command(hass, ws_map_positions)
     websocket_api.async_register_command(hass, ws_track_window)
+    websocket_api.async_register_command(hass, ws_estimate_anchor)
 
 
 def _readable_runtime(
@@ -59,6 +60,28 @@ def ws_track_window(
         return
     try:
         payload = runtime.track_window_payload()
+    except CommandError as err:
+        connection.send_error(msg["id"], err.key, f"Not available in mode {runtime.snapshot.mode}")
+        return
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/estimate_anchor",
+        vol.Required("entry_id"): str,
+    }
+)
+@callback
+def ws_estimate_anchor(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Estimate where the anchor is from the swing (Anchored only); an ``ok`` result has a proposal id."""
+    runtime = _readable_runtime(hass, connection, msg)
+    if runtime is None:
+        return
+    try:
+        payload = runtime.estimate_payload()
     except CommandError as err:
         connection.send_error(msg["id"], err.key, f"Not available in mode {runtime.snapshot.mode}")
         return

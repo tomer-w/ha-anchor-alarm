@@ -78,6 +78,9 @@
               "slow_drag_inside": "Dérapage lent dans le cercle",
               "centre_drift": "Dérive du centre d'évitage",
               "gps_wander_long": "48 h de dérive GPS (sans dérapage)",
+              "swing_offset_anchor": "Ancre décalée du mouillage (vérifier la position de l'ancre)",
+              "stretched_chain": "Chaîne tendue, puis chaîne coincée",
+              "calm_cluster": "Calme en grappe (pas assez de données)",
               "ais_anchorage": "AIS : mouillage",
               "ais_neighbour_drag": "AIS : voisin qui dérape",
               "ais_passing": "AIS : bateau qui passe",
@@ -137,7 +140,10 @@
               "swinging": "Évite au vent",
               "centre_moving": "Le centre d'évitage se déplace",
               "centre_moved": "Centre d'évitage déplacé",
-              "wander": "Évitage avec dérive GPS"
+              "wander": "Évitage avec dérive GPS",
+              "stretched": "Chaîne tendue",
+              "short_lock": "Évitage sur chaîne coincée",
+              "calm": "Petit temps, pas d'évitage"
             }
           },
           "error": {
@@ -191,6 +197,9 @@
           "slow_drag_inside": "Dérapage lent dans le cercle",
           "centre_drift": "Dérive du centre d'évitage",
           "gps_wander_long": "48 h de dérive GPS (sans dérapage)",
+          "swing_offset_anchor": "Ancre décalée du mouillage (vérifier la position de l'ancre)",
+          "stretched_chain": "Chaîne tendue, puis chaîne coincée",
+          "calm_cluster": "Calme en grappe (pas assez de données)",
           "ais_anchorage": "AIS : mouillage",
           "ais_neighbour_drag": "AIS : voisin qui dérape",
           "ais_passing": "AIS : bateau qui passe",

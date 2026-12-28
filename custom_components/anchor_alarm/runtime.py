@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 import logging
+import secrets
 import time
 from typing import Any
 
@@ -28,7 +29,8 @@ from homeassistant.util import dt as dt_util
 from . import const as c
 from .ais_watch import AisWatch
 from .engine import CommandError, WatchEngine
-from .estimate import detect_drop
+from .estimate import STATUS_DRAG_SUSPECTED, STATUS_OK, WindSample, detect_drop, estimate_anchor
+from .geometry import haversine
 from .inputs import is_unitless, numeric_reading, tracker_position, tracker_sog
 from .magvar import VariationCache, async_get_model
 from .models import Session, Settings, Snapshot
@@ -171,6 +173,10 @@ class BoatRuntime:
         self.signature: tuple = ()
         self.clock: Callable[[], float] = _monotonic
         self.ais: AisWatch | None = None
+        # Wind speed and AWA over the last 10 min while anchored, for the stretched-chain estimate.
+        self._wind: deque[WindSample] = deque()
+        # Anchor estimate proposals by random id: (expiry UTC ts, anchor key, estimate). Memory only.
+        self._proposals: dict[str, tuple[float, tuple, dict[str, Any]]] = {}
 
     @property
     def ais_enabled(self) -> bool:
@@ -561,6 +567,7 @@ class BoatRuntime:
         self._trace_decision(prev, snap, now, trigger)
         self._prev = snap
         self._record_sample(snap)
+        self._record_wind(snap)
         if snap.position_alarm != prev.position_alarm and snap.mode == prev.mode:
             self.hass.async_create_task(self._async_save_session(raise_errors=False), eager_start=True)
         if snap.level != prev.level:
@@ -690,6 +697,19 @@ class BoatRuntime:
             accuracy=fix.accuracy,
             low_accuracy=snap.low_accuracy,
         )
+
+    @callback
+    def _record_wind(self, snap: Snapshot) -> None:
+        """Keep the last 10 min of wind speed and AWA while anchored (one reading a second at most)."""
+        if snap.mode != c.MODE_ANCHORED:
+            self._wind.clear()
+            return
+        ts = dt_util.utcnow().timestamp()
+        if self._wind and ts - self._wind[-1].ts < 1:
+            return
+        self._wind.append(WindSample(ts, snap.wind_speed, snap.awa))
+        while self._wind and self._wind[0].ts < ts - c.PROJECTION_WINDOW_S - 60:
+            self._wind.popleft()
 
     def track_window(self, t0: float, t1: float) -> TrackWindow:
         """Merged track for UTC timestamps ``[t0, t1]``: the current session's stored track first,
@@ -1087,6 +1107,112 @@ class BoatRuntime:
         earlier = round((drop_ts - ts) / 60, 1) if drop_ts is not None else None
         self._trace_crew_action("fix_drop", shift_m=round(shift, 1), minutes_earlier=earlier)
         return {"shift_m": round(shift, 1), "method": "track", "recomputed": recomputed}
+
+    # ------------------------------------------------------------------ estimate the anchor
+    def _anchor_key(self) -> tuple:
+        s = self.engine.session
+        return (s.session_id, s.mode, s.anchor_lat, s.anchor_lon)
+
+    def _estimate(self) -> dict[str, Any]:
+        """Run the anchor estimate on the swing since the set. Holds coordinates: never log it."""
+        s = self.engine.session
+        if s.mode != c.MODE_ANCHORED or s.anchor_lat is None or s.anchor_lon is None:
+            raise CommandError("invalid_mode", mode=s.mode)
+        now_ts = dt_util.utcnow().timestamp()
+        start = now_ts - c.ESTIMATE_WINDOW_S
+        if s.set_utc:
+            start = max(start, datetime.fromisoformat(s.set_utc).timestamp())
+        snap = self.snapshot
+        settings = self.engine.settings
+        return estimate_anchor(
+            self.track_window(start, now_ts).points,
+            (s.anchor_lat, s.anchor_lon),
+            now_ts,
+            bow_offset=settings.bow_offset,
+            rode=s.rode,
+            vertical=self.engine._vertical(),
+            # Headings live in the rolling track only (the stored samples carry none).
+            bins=merge_window((), self.track, max(start, now_ts - c.PROJECTION_WINDOW_S), now_ts).points,
+            wind=list(self._wind),
+            has_wind=settings.has_wind_speed and settings.has_awa,
+            has_heading=settings.has_heading,
+            position_critical=c.REASON_POSITION_CRITICAL in snap.reasons,
+            drag_trend=snap.drag_trend,
+            drift_warning=snap.drift_status == c.DRIFT_WARNING,
+        )
+
+    def estimate_payload(self) -> dict[str, Any]:
+        """Estimate the anchor for the map card or the action; an ``ok`` result carries a proposal id
+        that ``async_apply_estimate`` accepts for 5 min. Holds coordinates: never log it.
+        """
+        result = self._estimate()
+        now_ts = dt_util.utcnow().timestamp()
+        self._proposals = {k: v for k, v in self._proposals.items() if v[0] > now_ts}
+        if result["status"] == STATUS_OK:
+            while len(self._proposals) >= c.PROPOSAL_MAX:
+                self._proposals.pop(next(iter(self._proposals)))
+            proposal_id = secrets.token_urlsafe(16)
+            self._proposals[proposal_id] = (now_ts + c.PROPOSAL_TTL_S, self._anchor_key(), result)
+            result = {**result, "proposal_id": proposal_id, "expires_in": int(c.PROPOSAL_TTL_S)}
+        s = self.engine.session
+        result["current"] = {"lat": s.anchor_lat, "lon": s.anchor_lon}
+        self._trace_crew_action(
+            "estimate_anchor",
+            status=result["status"],
+            method=result["method"],
+            confidence=result.get("confidence"),
+            reasons=result["reasons"],
+        )
+        return result
+
+    async def async_estimate_anchor(self) -> dict[str, Any]:
+        """Service form of ``estimate_payload`` with HA errors."""
+        try:
+            return self.estimate_payload()
+        except CommandError as err:
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN,
+                translation_key=err.key,
+                translation_placeholders=err.placeholders or None,
+            ) from err
+
+    async def async_apply_estimate(self, proposal_id: str, context: Context | None = None) -> dict[str, Any]:
+        """Move the alarm centre to a proposed anchor position, after re-checking it on the server."""
+
+        def fail(key: str) -> ServiceValidationError:
+            return ServiceValidationError(translation_domain=c.DOMAIN, translation_key=key)
+
+        s = self.engine.session
+        if s.mode != c.MODE_ANCHORED:
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN,
+                translation_key="invalid_mode",
+                translation_placeholders={"mode": s.mode},
+            )
+        proposal = self._proposals.pop(proposal_id, None)
+        if proposal is None or proposal[0] <= dt_util.utcnow().timestamp():
+            raise fail("proposal_expired")
+        _expires, key, estimate = proposal
+        if key != self._anchor_key():
+            raise fail("session_changed")
+        if self._estimate()["status"] == STATUS_DRAG_SUSPECTED:
+            raise fail("drag_suspected")
+        lat, lon = estimate["latitude"], estimate["longitude"]
+        shift = haversine(s.anchor_lat, s.anchor_lon, lat, lon)
+
+        def apply() -> None:
+            self.engine.set_anchor(self.now(), dt_util.utcnow(), latitude=lat, longitude=lon)
+            self._reset_trend_state()
+
+        await self._async_command(apply, context)
+        self._proposals.clear()
+        self._trace_crew_action(
+            "apply_anchor_estimate",
+            shift_m=round(shift, 1),
+            method=estimate["method"],
+            confidence=estimate["confidence"],
+        )
+        return {"shift_m": round(shift, 1), "method": estimate["method"]}
 
     def _reset_trend_state(self) -> None:
         """The anchor point moved, so trend state measured from the old point is void."""

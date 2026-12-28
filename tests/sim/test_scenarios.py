@@ -92,6 +92,35 @@ def test_gps_wander_long_covers_48_hours_in_48_minutes_at_60x() -> None:
     assert min(distances) > LIE - 12 and max(distances) < LIE + 12
 
 
+def test_swing_offset_anchor_drops_25_m_off_then_swings_in_real_time() -> None:
+    frames = list(ScenarioEngine("swing_offset_anchor", ORIGIN, 60).frames())
+    assert [a for f in frames for a in f.actions] == ["drop", "set"]
+    drop = next(f for f in frames if f.actions == ["drop"])
+    assert haversine(*ORIGIN, drop.latitude, drop.longitude) == pytest.approx(25, abs=2)
+    swing = [f for f in frames if f.phase == "swing"]
+    assert all(f.realtime for f in swing) and len(swing) >= 12 * 60
+    assert all(abs(haversine(*ORIGIN, f.latitude, f.longitude) - LIE) < 3 for f in swing)
+
+
+def test_stretched_chain_then_short_lock() -> None:
+    by_phase: dict[str, list] = {}
+    for frame in ScenarioEngine("stretched_chain", ORIGIN, 60).frames():
+        by_phase.setdefault(frame.phase, []).append(frame)
+    stretched = by_phase["stretched"]
+    assert all(f.realtime and f.state.wind_speed > 10 and f.state.heading == WIND_FROM for f in stretched)
+    assert len(stretched) >= 10 * 60
+    lock = by_phase["short_lock"]
+    distances = [haversine(*ORIGIN, f.latitude, f.longitude) for f in lock]
+    assert min(distances) > 30 and max(distances) < 47
+
+
+def test_calm_cluster_stays_in_a_few_metres_in_light_air() -> None:
+    frames = [f for f in ScenarioEngine("calm_cluster", ORIGIN, 60).frames() if f.phase == "calm"]
+    assert all(f.realtime and f.state.wind_speed < 3 for f in frames)
+    distances = [haversine(*ORIGIN, f.latitude, f.longitude) for f in frames]
+    assert max(distances) - min(distances) < 12
+
+
 def test_unknown() -> None:
     with pytest.raises(ValueError):
         ScenarioEngine("nope", ORIGIN)

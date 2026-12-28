@@ -78,6 +78,9 @@
               "slow_drag_inside": "Langsames Slippen im Kreis",
               "centre_drift": "Verschiebung des Schwojkreises",
               "gps_wander_long": "48 h GPS-Streuung (kein Slippen)",
+              "swing_offset_anchor": "Anker abseits vom Fallpunkt (Ankerposition prüfen)",
+              "stretched_chain": "Gestreckte Kette, dann verhakte Kette",
+              "calm_cluster": "Flaute-Haufen (zu wenig Daten)",
               "ais_anchorage": "AIS: Ankerplatz",
               "ais_neighbour_drag": "AIS: Nachbar treibt",
               "ais_passing": "AIS: vorbeifahrendes Boot",
@@ -137,7 +140,10 @@
               "swinging": "Schwojt im Wind",
               "centre_moving": "Schwojmittelpunkt wandert",
               "centre_moved": "Schwojmittelpunkt verschoben",
-              "wander": "Schwojt mit GPS-Streuung"
+              "wander": "Schwojt mit GPS-Streuung",
+              "stretched": "Kette gestreckt",
+              "short_lock": "Schwojen an verhakter Kette",
+              "calm": "Leichter Wind, kein Schwojen"
             }
           },
           "error": {
@@ -191,6 +197,9 @@
           "slow_drag_inside": "Langsames Slippen im Kreis",
           "centre_drift": "Verschiebung des Schwojkreises",
           "gps_wander_long": "48 h GPS-Streuung (kein Slippen)",
+          "swing_offset_anchor": "Anker abseits vom Fallpunkt (Ankerposition prüfen)",
+          "stretched_chain": "Gestreckte Kette, dann verhakte Kette",
+          "calm_cluster": "Flaute-Haufen (zu wenig Daten)",
           "ais_anchorage": "AIS: Ankerplatz",
           "ais_neighbour_drag": "AIS: Nachbar treibt",
           "ais_passing": "AIS: vorbeifahrendes Boot",

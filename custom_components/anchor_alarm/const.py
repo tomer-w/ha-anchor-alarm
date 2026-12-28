@@ -239,6 +239,26 @@ DRIFT_NOT_ASSESSABLE = "not_assessable"
 DRIFT_WARNING = "warning"
 DRIFT_STATUSES = [DRIFT_NO_BASELINE, DRIFT_OK, DRIFT_NOT_ASSESSABLE, DRIFT_WARNING]
 
+# Check anchor position: on-demand estimate from the swing (circle fit) or a stretched chain.
+ESTIMATE_WINDOW_S = 60 * 60.0
+PROJECTION_WINDOW_S = 10 * 60.0
+PROJECTION_WIND_S = 5 * 60.0
+PROJECTION_MIN_WIND_KN = 10.0
+PROJECTION_MAX_AWA = 20.0
+PROJECTION_SLICES = 5
+PROJECTION_STABILITY_M = 3.0
+# Bins with a heading the projection needs (of the 60 in 10 min), and per 2 min slice.
+PROJECTION_MIN_BINS = 30
+PROJECTION_MIN_SLICE_BINS = 3
+# Wind readings must cover at least this much of the 5 min average (and AWA of the 10 min).
+PROJECTION_WIND_COVER_S = 4 * 60.0
+GUARD_WINDOW_S = 12 * 60.0
+GUARD_MIN_BINS = 36
+GUARD_SLOPE_MS = 0.0075
+GUARD_CENTRE_MOVE_M = 3.0
+PROPOSAL_TTL_S = 5 * 60.0
+PROPOSAL_MAX = 16
+
 EVENT_LEVEL_CHANGED = "anchor_alarm_level_changed"
 EVENT_AIS_WARNING = "anchor_alarm_ais_warning"
 

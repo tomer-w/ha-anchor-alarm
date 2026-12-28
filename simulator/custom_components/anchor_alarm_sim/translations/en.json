@@ -78,6 +78,9 @@
               "slow_drag_inside": "Slow drag inside the circle",
               "centre_drift": "Swing centre drift",
               "gps_wander_long": "48 h GPS wander (no drag)",
+              "swing_offset_anchor": "Anchor offset from Drop (check the anchor position)",
+              "stretched_chain": "Stretched chain, then a short lock",
+              "calm_cluster": "Calm cluster (not enough data)",
               "ais_anchorage": "AIS: anchorage",
               "ais_neighbour_drag": "AIS: neighbour dragging",
               "ais_passing": "AIS: passing boat",
@@ -137,7 +140,10 @@
               "swinging": "Swinging to the wind",
               "centre_moving": "Swing centre moving",
               "centre_moved": "Swing centre moved",
-              "wander": "Swinging with GPS wander"
+              "wander": "Swinging with GPS wander",
+              "stretched": "Chain stretched out",
+              "short_lock": "Swinging on a short lock",
+              "calm": "Light air, no swing"
             }
           },
           "error": {
@@ -191,6 +197,9 @@
           "slow_drag_inside": "Slow drag inside the circle",
           "centre_drift": "Swing centre drift",
           "gps_wander_long": "48 h GPS wander (no drag)",
+          "swing_offset_anchor": "Anchor offset from Drop (check the anchor position)",
+          "stretched_chain": "Stretched chain, then a short lock",
+          "calm_cluster": "Calm cluster (not enough data)",
           "ais_anchorage": "AIS: anchorage",
           "ais_neighbour_drag": "AIS: neighbour dragging",
           "ais_passing": "AIS: passing boat",

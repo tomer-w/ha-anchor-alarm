@@ -29,6 +29,9 @@ SCENARIOS = [
     "slow_drag_inside",
     "centre_drift",
     "gps_wander_long",
+    "swing_offset_anchor",
+    "stretched_chain",
+    "calm_cluster",
     "ais_anchorage",
     "ais_neighbour_drag",
     "ais_passing",
@@ -282,6 +285,12 @@ def build(scenario: str, speed: int) -> list[Phase]:
         phases = _anchored_prelude() + _centre_drift_phases()
     elif scenario == "gps_wander_long":
         phases = [*_anchored_prelude(), Phase("wander", WANDER_HOURS * 3600, _wander())]
+    elif scenario == "swing_offset_anchor":
+        phases = _swing_offset_phases()
+    elif scenario == "stretched_chain":
+        phases = _stretched_chain_phases()
+    elif scenario == "calm_cluster":
+        phases = [*_anchored_prelude(), Phase("calm", CALM_S, _calm_cluster(), realtime=True)]
     else:
         phases = _anchored_prelude() + _ais_phases(scenario)
     return phases
@@ -406,6 +415,113 @@ def _centre_drift_phases() -> list[Phase]:
         ),
         Phase("centre_moved", DRIFT_AFTER_S, swing(lambda _t: DRIFT_SHIFT_M), realtime=True),
     ]
+
+
+OFFSET_DROP_M = 25.0  # Drop pressed 25 m north of where the anchor really went down
+OFFSET_SWING_S = 15 * 60.0
+OFFSET_SWING_PERIOD_S = 120.0
+
+
+def _swing_offset_phases() -> list[Phase]:
+    """Drop is pressed 25 m off the real anchor (at the origin); the boat then swings around it.
+
+    The swing runs in real time after the set, so **Check anchor position** sees it in the track.
+    """
+
+    def swing(t: float, rng: random.Random) -> dict[str, Any]:
+        angle = 35.0 * math.sin(2 * math.pi * t / OFFSET_SWING_PERIOD_S)
+        return {
+            "bearing": DOWNWIND + angle,
+            "distance": LIE,
+            "heading": (WIND_FROM + angle) % 360,
+            "wind_dir": (WIND_FROM + angle * 0.4) % 360,
+            "awa": angle * 0.6,
+            "sog": 0.2,
+            "noise": (rng.gauss(0, 0.5), rng.gauss(0, 0.5)),
+        }
+
+    return [
+        Phase("drop", 1, _steady(distance=OFFSET_DROP_M, bearing=0.0), actions=["drop"], one_shot=True),
+        Phase("fall_back", 1, _steady(distance=LIE, bearing=DOWNWIND), one_shot=True),
+        Phase("set", 1, _steady(distance=LIE, bearing=DOWNWIND), actions=["set"], one_shot=True),
+        Phase("swing", OFFSET_SWING_S, swing, realtime=True),
+    ]
+
+
+STRETCHED_LIE = 45.0  # a long rode, so a 9 m swing reads as a short lock (under a quarter of it)
+STRETCHED_S = 11 * 60.0
+STRETCHED_WIND_KN = 15.0
+SHORT_LOCK_RADIUS = 9.0
+SHORT_LOCK_S = 12 * 60.0
+SHORT_LOCK_PERIOD_S = 120.0
+
+
+def _stretched_chain_phases() -> list[Phase]:
+    """A fresh breeze holds the chain straight out to the bow (the swing fit can't see a circle);
+    then the boat swings on a short radius around a point well short of the anchor, as if the
+    chain were caught, which the estimate must not take for the anchor.
+    """
+
+    def stretched(_t: float, rng: random.Random) -> dict[str, Any]:
+        return {
+            "bearing": DOWNWIND,
+            "distance": STRETCHED_LIE,
+            "heading": WIND_FROM,
+            "wind_dir": WIND_FROM,
+            "wind_speed": STRETCHED_WIND_KN + rng.gauss(0, 0.5),
+            "awa": rng.gauss(0, 2.0),
+            "sog": 0.1,
+            "noise": (rng.gauss(0, 0.5), rng.gauss(0, 0.5)),
+        }
+
+    def short_lock(t: float, rng: random.Random) -> dict[str, Any]:
+        angle = 50.0 * math.sin(2 * math.pi * t / SHORT_LOCK_PERIOD_S)
+        pivot = STRETCHED_LIE - SHORT_LOCK_RADIUS
+        rad = math.radians(DOWNWIND + angle)
+        north = SHORT_LOCK_RADIUS * math.cos(rad)
+        east = -pivot + SHORT_LOCK_RADIUS * math.sin(rad)
+        return {
+            "bearing": math.degrees(math.atan2(east, north)) % 360,
+            "distance": math.hypot(north, east),
+            "heading": (WIND_FROM + angle) % 360,
+            "wind_dir": (WIND_FROM + 40.0) % 360,
+            "wind_speed": 6.0,
+            "awa": -40.0 + angle,
+            "sog": 0.2,
+            "noise": (rng.gauss(0, 0.3), rng.gauss(0, 0.3)),
+        }
+
+    return [
+        Phase("drop", 1, _steady(distance=0.0, bearing=DOWNWIND), actions=["drop"], one_shot=True),
+        Phase("fall_back", 1, _steady(distance=STRETCHED_LIE, bearing=DOWNWIND), one_shot=True),
+        Phase("set", 1, _steady(distance=STRETCHED_LIE, bearing=DOWNWIND), actions=["set"], one_shot=True),
+        Phase("stretched", STRETCHED_S, stretched, realtime=True),
+        Phase("short_lock", SHORT_LOCK_S, short_lock, realtime=True),
+    ]
+
+
+CALM_S = 11 * 60.0
+
+
+def _calm_cluster() -> Callable[[float, random.Random], dict[str, Any]]:
+    """Light air: the boat wanders in a few-metre cluster, with no swing and no stretched chain."""
+
+    def fn(t: float, rng: random.Random) -> dict[str, Any]:
+        return {
+            "bearing": DOWNWIND,
+            "distance": LIE,
+            "wind_speed": 2.0,
+            "wind_dir": (WIND_FROM + 60.0 * math.sin(2 * math.pi * t / 400.0)) % 360,
+            "awa": 60.0 * math.sin(2 * math.pi * t / 170.0),
+            "heading": (WIND_FROM + 30.0 * math.sin(2 * math.pi * t / 230.0)) % 360,
+            "sog": 0.05,
+            "noise": (
+                1.5 * math.sin(2 * math.pi * t / 310.0) + rng.gauss(0, 1.0),
+                1.5 * math.cos(2 * math.pi * t / 270.0) + rng.gauss(0, 1.0),
+            ),
+        }
+
+    return fn
 
 
 WANDER_HOURS = 48

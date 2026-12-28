@@ -87,6 +87,9 @@ sim_run_scenario:
             - slow_drag_inside
             - centre_drift
             - gps_wander_long
+            - swing_offset_anchor
+            - stretched_chain
+            - calm_cluster
             - ais_anchorage
             - ais_neighbour_drag
             - ais_passing

@@ -1168,3 +1168,156 @@ async def test_centre_drift_baseline_warning_overlay_and_reset(
     await client.send_json_auto_id({"type": f"{c.DOMAIN}/map_positions", "entry_id": entry.entry_id})
     assert (await client.receive_json())["result"]["drift"] is None
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def estimate_ws(client, entry) -> dict:
+    await client.send_json_auto_id({"type": f"{c.DOMAIN}/estimate_anchor", "entry_id": entry.entry_id})
+    return await client.receive_json()
+
+
+async def test_estimate_anchor_and_apply(hass: HomeAssistant, clock: FakeClock, hass_ws_client) -> None:
+    import math
+
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    target = {"entity_id": eid(hass, "sensor", "alarm_level", entry)}
+    client = await hass_ws_client(hass)
+    # Not before the anchor is set.
+    await hass.services.async_call(c.DOMAIN, "drop_anchor", target, blocking=True)
+    msg = await estimate_ws(client, entry)
+    assert not msg["success"] and msg["error"]["code"] == "invalid_mode"
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            c.DOMAIN, "estimate_anchor", target, blocking=True, return_response=True
+        )
+    assert err.value.translation_key == "invalid_mode"
+    await move(hass, clock, 270, 30)
+    await hass.services.async_call(c.DOMAIN, "anchor_set", target, blocking=True)
+    # The crew put the alarm centre 20 m east of where the anchor really is.
+    wrong = destination(LAT, LON, 90, 20)
+    await hass.services.async_call(
+        c.DOMAIN, "set_anchor", {**target, "latitude": wrong[0], "longitude": wrong[1]}, blocking=True
+    )
+    msg = await estimate_ws(client, entry)
+    assert msg["success"] and msg["result"]["status"] == "not_enough_data"
+    assert msg["result"]["reasons"] == ["no_track", "no_wind_sensor"] and "proposal_id" not in msg["result"]
+    for i in range(100):  # a +-35 deg swing on 24 m about the real anchor
+        await move(hass, clock, 270 + 35 * math.sin(2 * math.pi * 10 * i / 300), 24, dt=10)
+    client = await hass_ws_client(hass)
+    result = (await estimate_ws(client, entry))["result"]
+    assert result["status"] == "ok" and result["method"] == "swing_fit"
+    assert result["distance_m"] == pytest.approx(20, abs=2)
+    assert result["bearing"] == pytest.approx(270, abs=5)
+    assert result["radius_m"] == pytest.approx(24, abs=2)
+    assert result["expires_in"] == 300 and result["proposal_id"]
+    assert result["current"]["lat"] == pytest.approx(wrong[0])
+    stale = result["proposal_id"]
+    response = await hass.services.async_call(
+        c.DOMAIN, "estimate_anchor", target, blocking=True, return_response=True
+    )
+    assert response["status"] == "ok" and response["proposal_id"] != stale
+    # A proposal is refused once the alarm centre moved by other means.
+    await hass.services.async_call(
+        c.DOMAIN, "set_anchor", {**target, "latitude": wrong[0], "longitude": wrong[1] + 1e-6}, blocking=True
+    )
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            c.DOMAIN,
+            "apply_anchor_estimate",
+            {**target, "proposal_id": response["proposal_id"]},
+            blocking=True,
+        )
+    assert err.value.translation_key == "session_changed"
+    # ... and after 5 minutes.
+    response = await hass.services.async_call(
+        c.DOMAIN, "estimate_anchor", target, blocking=True, return_response=True
+    )
+    clock.tick(301)
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            c.DOMAIN,
+            "apply_anchor_estimate",
+            {**target, "proposal_id": response["proposal_id"]},
+            blocking=True,
+        )
+    assert err.value.translation_key == "proposal_expired"
+    for i in range(6):
+        await move(hass, clock, 270 + 35 * math.sin(2 * math.pi * 10 * i / 300), 24, dt=10)
+    # Apply moves the centre only, like set_anchor, and forgets the trends.
+    response = await hass.services.async_call(
+        c.DOMAIN, "estimate_anchor", target, blocking=True, return_response=True
+    )
+    session = runtime.engine.session
+    rode, radius = session.rode, runtime.snapshot.radius
+    applied = await hass.services.async_call(
+        c.DOMAIN,
+        "apply_anchor_estimate",
+        {**target, "proposal_id": response["proposal_id"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert applied == {"shift_m": pytest.approx(20, abs=2), "method": "swing_fit"}
+    assert (session.anchor_lat, session.anchor_lon) == (response["latitude"], response["longitude"])
+    assert session.center_overridden and session.rode == rode and runtime.snapshot.radius == radius
+    assert session.drift_base_lat is None and not runtime.engine.drag_trend.active
+    with pytest.raises(ServiceValidationError) as err:  # single use
+        await hass.services.async_call(
+            c.DOMAIN,
+            "apply_anchor_estimate",
+            {**target, "proposal_id": response["proposal_id"]},
+            blocking=True,
+        )
+    assert err.value.translation_key == "proposal_expired"
+    trace = runtime.recent_decisions()
+    action = next(d for d in reversed(trace) if d.get("action") == "apply_anchor_estimate")
+    assert action["shift_m"] == pytest.approx(20, abs=2) and action["method"] == "swing_fit"
+    from custom_components.anchor_alarm.diagnostics import async_get_config_entry_diagnostics
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    for value in (response["latitude"], response["longitude"], wrong[0], wrong[1]):
+        assert str(round(value, 4)) not in str(trace)
+        assert str(round(value, 4)) not in str(diag)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_estimate_drag_guard_and_access(
+    hass: HomeAssistant, clock: FakeClock, hass_ws_client, hass_admin_user
+) -> None:
+    import math
+
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    target = {"entity_id": eid(hass, "sensor", "alarm_level", entry)}
+    await anchor(hass, clock, entry)
+    for i in range(100):
+        await move(hass, clock, 270 + 35 * math.sin(2 * math.pi * 10 * i / 300), 24, dt=10)
+    response = await hass.services.async_call(
+        c.DOMAIN, "estimate_anchor", target, blocking=True, return_response=True
+    )
+    assert response["status"] == "ok"
+    # DRIFT? raises while the proposal is open: Apply is refused on the server.
+    drift = runtime.engine.drift
+    drift.active, drift.drift_m, drift.drift_bearing = True, 12.0, 10.0
+    drift.centre = destination(LAT, LON, 10, 12)
+    runtime._last_drift_ts = dt_util.utcnow().timestamp()
+    runtime.evaluate()
+    assert runtime.snapshot.drift_status == c.DRIFT_WARNING
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            c.DOMAIN,
+            "apply_anchor_estimate",
+            {**target, "proposal_id": response["proposal_id"]},
+            blocking=True,
+        )
+    assert err.value.translation_key == "drag_suspected"
+    client = await hass_ws_client(hass)
+    result = (await estimate_ws(client, entry))["result"]
+    assert result["status"] == "drag_suspected" and result["reasons"] == ["centre_drift"]
+    assert "latitude" not in result and "proposal_id" not in result
+    # The WS command needs read access to the boat, like the map.
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({})
+    client = await hass_ws_client(hass)
+    msg = await estimate_ws(client, entry)
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+    assert await hass.config_entries.async_unload(entry.entry_id)

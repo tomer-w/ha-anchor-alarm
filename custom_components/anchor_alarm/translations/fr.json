@@ -939,6 +939,15 @@
     },
     "fix_drop_time_required": {
       "message": "Indiquez soit time, soit minutes_earlier, mais pas les deux."
+    },
+    "proposal_expired": {
+      "message": "L'estimation de l'ancre a expiré. Vérifiez à nouveau la position de l'ancre."
+    },
+    "session_changed": {
+      "message": "La position de l'ancre a changé depuis l'estimation. Vérifiez à nouveau la position de l'ancre."
+    },
+    "drag_suspected": {
+      "message": "Le bateau chasse peut-être. Vérifiez l'ancre ; l'alarme n'a pas été recentrée."
     }
   },
   "services": {
@@ -1109,6 +1118,38 @@
         "minutes_earlier": {
           "name": "Minutes plus tôt",
           "description": "Combien de minutes avant le mouillage enregistré l'ancre est tombée."
+        }
+      }
+    },
+    "estimate_anchor": {
+      "name": "Estimer la position de l'ancre",
+      "description": "Estime où se trouve vraiment l'ancre, à partir de l'évitage du bateau (ajustement d'un cercle) ou d'une chaîne tendue par vent établi. Au mouillage uniquement. Renvoie la proposition avec sa méthode, sa distance et son relèvement depuis le centre de l'alarme et sa fiabilité, la raison du manque de données, ou que le bateau chasse peut-être. Rien ne change tant que la proposition n'est pas appliquée.",
+      "fields": {
+        "device_id": {
+          "name": "Bateau",
+          "description": "L'appareil du bateau."
+        },
+        "entity_id": {
+          "name": "Entité",
+          "description": "N'importe quelle entité du bateau."
+        }
+      }
+    },
+    "apply_anchor_estimate": {
+      "name": "Appliquer l'estimation de l'ancre",
+      "description": "Déplace le centre de l'alarme vers une position d'ancre proposée. La longueur de mouillage et le rayon ne changent pas. La proposition doit dater de moins de 5 minutes et du même mouillage ; elle est refusée si le bateau chasse peut-être.",
+      "fields": {
+        "device_id": {
+          "name": "Bateau",
+          "description": "L'appareil du bateau."
+        },
+        "entity_id": {
+          "name": "Entité",
+          "description": "N'importe quelle entité du bateau."
+        },
+        "proposal_id": {
+          "name": "Proposition",
+          "description": "L'identifiant de proposition renvoyé par Estimer la position de l'ancre."
         }
       }
     }

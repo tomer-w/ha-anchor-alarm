@@ -162,3 +162,27 @@ fix_drop:
           step: 1
           unit_of_measurement: min
           mode: box
+estimate_anchor:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: anchor_alarm
+    entity_id:
+      selector:
+        entity:
+          integration: anchor_alarm
+apply_anchor_estimate:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: anchor_alarm
+    entity_id:
+      selector:
+        entity:
+          integration: anchor_alarm
+    proposal_id:
+      required: true
+      selector:
+        text:
