@@ -193,6 +193,24 @@ test("strategy shows sector controls only for the wind-shaped zone and snooze on
   assert.equal(snooze.card.entity, "button.boat_snooze_alarm");
 });
 
+test("strategy shows the acknowledge tile only with alarm outputs, while they are on", () => {
+  const hass = fakeHass();
+  const conditionals = () => generateDashboard(hass).views[0].cards.filter((c) => c.type === "conditional");
+  assert.equal(conditionals().length, 0);
+  for (const [domain, key] of [["button", "snooze_alarm"], ["button", "acknowledge_alarm"], ["binary_sensor", "alarm_outputs_active"]]) {
+    const id = `${domain}.boat_${key}`;
+    hass.entities[id] = { entity_id: id, platform: "anchor_alarm", device_id: "dev1", translation_key: key };
+    hass.states[id] = { state: "off", attributes: {} };
+  }
+  const [snooze, ack] = conditionals();
+  assert.equal(snooze.card.entity, "button.boat_snooze_alarm");
+  assert.deepEqual(ack.conditions, [{ entity: "binary_sensor.boat_alarm_outputs_active", state: "on" }]);
+  assert.equal(ack.card.entity, "button.boat_acknowledge_alarm");
+  assert.equal(ack.card.tap_action.perform_action, "button.press");
+  const alarms = generateDashboard(hass).views[0].cards.find((c) => c.title === "Alarms").entities;
+  assert.ok(alarms.some((r) => r.entity === "binary_sensor.boat_alarm_outputs_active"));
+});
+
 test("strategy shows the drag trend and swing centre drift rows only while anchored", () => {
   const hass = fakeHass();
   for (const key of ["drag_trend", "centre_drift"]) {

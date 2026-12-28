@@ -17,7 +17,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up switches."""
     runtime = entry.runtime_data
-    async_add_entities([SimSwitch(runtime, "gps_off"), SimSwitch(runtime, "heading_off")])
+    async_add_entities(
+        [SimSwitch(runtime, "gps_off"), SimSwitch(runtime, "heading_off"), SimRelay(runtime, "alarm_relay")]
+    )
 
 
 class SimSwitch(SimEntity, SwitchEntity):
@@ -36,4 +38,20 @@ class SimSwitch(SimEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off."""
         self.runtime.set_value(self._attr_translation_key, False)
+        self.async_write_ha_state()
+
+
+class SimRelay(SimEntity, SwitchEntity):
+    """A plain on/off relay to use as an alarm output in end-to-end tests."""
+
+    _attr_is_on = False
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Turn on."""
+        self._attr_is_on = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn off."""
+        self._attr_is_on = False
         self.async_write_ha_state()

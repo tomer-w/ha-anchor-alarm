@@ -80,6 +80,14 @@ export function boatGroups(boat, lang = "en") {
       card: press({ entity: e["button.snooze_alarm"] }),
     });
   }
+  // Only with alarm outputs configured: turns the sirens or lights off for this alarm.
+  if (e["button.acknowledge_alarm"] && e["binary_sensor.alarm_outputs_active"]) {
+    cards.push({
+      type: "conditional",
+      conditions: [{ entity: e["binary_sensor.alarm_outputs_active"], state: "on" }],
+      card: press({ entity: e["button.acknowledge_alarm"] }),
+    });
+  }
   // Right after the map, so it stacks under it on a phone.
   const neighbours = pick(boat, [
     "sensor.nearest_ais_vessel",
@@ -146,6 +154,7 @@ export function boatGroups(boat, lang = "en") {
       "binary_sensor.drag",
       "binary_sensor.awa_out_of_window",
       "binary_sensor.wind_shift",
+      "binary_sensor.alarm_outputs_active",
     ]),
     // The slow-trend checks run only while anchored.
     ...when(

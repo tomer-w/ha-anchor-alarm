@@ -86,7 +86,13 @@
           "critical_margin": "Kritieke marge (alarmradius = ankerlijn + marge)",
           "target_scope": "Gewenste scope voor aanbevolen ankerlijn",
           "critical_repeat": "Herhaalinterval kritiek (0 = eenmalig)",
-          "heartbeat_time": "Tijd dagelijks statusbericht (stuurt je positie)"
+          "heartbeat_time": "Tijd dagelijks statusbericht (stuurt je positie)",
+          "alarm_outputs": "Alarmuitgangen (sirenes, hoorns, lampen)",
+          "alarm_outputs_level": "Uitgangen inschakelen bij"
+        },
+        "data_description": {
+          "alarm_outputs": "Schakelaars, sirenes, lampen of helpers die aangaan zolang het alarm actief is, bijvoorbeeld een sirene, een hoornrelais of de dekverlichting. Alleen uitgangen die uit stonden, gaan daarna weer uit. Druk op Alarm bevestigen om ze uit te zetten; het alarm en de meldingen gaan door.",
+          "alarm_outputs_level": "Kritiek: alleen bij een kritiek alarm. Waarschuwing: bij waarschuwingen en kritieke alarmen; als een waarschuwing kritiek wordt, gaan de uitgangen ook na een bevestiging weer aan."
         }
       },
       "ais": {
@@ -521,6 +527,9 @@
           },
           "unitless_inputs": {
             "name": "Invoer zonder eenheid"
+          },
+          "output_faults": {
+            "name": "Storingen in alarmuitgangen"
           }
         }
       },
@@ -568,6 +577,17 @@
             "name": "Afstandseenheid"
           }
         }
+      },
+      "alarm_outputs_active": {
+        "name": "Alarmuitgangen actief",
+        "state_attributes": {
+          "episode_active": {
+            "name": "Alarmperiode actief"
+          },
+          "acknowledged": {
+            "name": "Bevestigd"
+          }
+        }
       }
     },
     "button": {
@@ -601,6 +621,9 @@
             "name": "Gesluimerd tot"
           }
         }
+      },
+      "acknowledge_alarm": {
+        "name": "Alarm bevestigen"
       }
     },
     "select": {
@@ -703,6 +726,10 @@
     "notify_targets_none": {
       "title": "{boat} heeft geen meldingsdoelen",
       "description": "De ankerwacht voor {boat} is actief, maar er zijn geen meldingsdoelen geconfigureerd, dus alarmen verschijnen alleen in Home Assistant. Voeg notify-diensten toe in de opties onder **Configureren** van de boot en voer daarna de actie **Testmelding** uit."
+    },
+    "alarm_output_missing": {
+      "title": "Alarmuitgangen van {boat} kunnen niet worden geschakeld",
+      "description": "Deze alarmuitgangen ontbreken of reageerden niet: {entities}. De ankerwacht en de meldingen blijven werken, maar deze uitgangen gaan bij een alarm misschien niet af. Herstel de apparaten of pas de alarmuitgangen aan in de **Configureren**-opties van de boot en voer daarna de actie **Testmelding** uit."
     }
   },
   "exceptions": {
@@ -948,6 +975,9 @@
     },
     "drag_suspected": {
       "message": "De boot krabt mogelijk. Controleer het anker; het alarm is niet opnieuw gecentreerd."
+    },
+    "nothing_to_acknowledge": {
+      "message": "Er is geen actieve alarmuitgang om te bevestigen."
     }
   },
   "services": {
@@ -1151,6 +1181,28 @@
           "name": "Voorstel",
           "description": "De voorstel-ID uit Ankerpositie schatten."
         }
+      }
+    },
+    "acknowledge_alarm": {
+      "name": "Alarm bevestigen",
+      "description": "Zet de alarmuitgangen uit voor het huidige alarm. Het alarmniveau en de meldingen veranderen niet.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Het apparaat van de boot."
+        },
+        "entity_id": {
+          "name": "Entiteit",
+          "description": "Een willekeurige entiteit van de boot."
+        }
+      }
+    }
+  },
+  "selector": {
+    "alarm_outputs_level": {
+      "options": {
+        "critical": "Kritiek alarm",
+        "warning": "Waarschuwing en kritiek alarm"
       }
     }
   }

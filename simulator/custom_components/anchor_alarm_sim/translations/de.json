@@ -241,6 +241,9 @@
       },
       "heading_off": {
         "name": "Steuerkurs aus"
+      },
+      "alarm_relay": {
+        "name": "Alarmrelais"
       }
     }
   },

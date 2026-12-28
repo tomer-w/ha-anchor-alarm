@@ -86,7 +86,13 @@
           "critical_margin": "Marge critique (rayon d'alarme = mouillage + marge)",
           "target_scope": "Touée cible pour la longueur de mouillage conseillée",
           "critical_repeat": "Intervalle de répétition critique (0 = une fois)",
-          "heartbeat_time": "Heure du message quotidien (envoie votre position)"
+          "heartbeat_time": "Heure du message quotidien (envoie votre position)",
+          "alarm_outputs": "Sorties d'alarme (sirènes, klaxons, lumières)",
+          "alarm_outputs_level": "Activer les sorties pour"
+        },
+        "data_description": {
+          "alarm_outputs": "Interrupteurs, sirènes, lumières ou entrées booléennes à allumer tant que l'alarme est active, par exemple une sirène, un relais de klaxon ou l'éclairage de pont. Seules les sorties qui étaient éteintes sont éteintes ensuite. Appuyez sur Acquitter l'alarme pour les éteindre ; l'alarme et les notifications continuent.",
+          "alarm_outputs_level": "Critique : seulement pour une alarme critique. Avertissement : pour les avertissements et les alarmes critiques ; si un avertissement devient critique, les sorties se rallument même après un acquittement."
         }
       },
       "ais": {
@@ -521,6 +527,9 @@
           },
           "unitless_inputs": {
             "name": "Entrées sans unité"
+          },
+          "output_faults": {
+            "name": "Défauts des sorties d'alarme"
           }
         }
       },
@@ -568,6 +577,17 @@
             "name": "Unité de distance"
           }
         }
+      },
+      "alarm_outputs_active": {
+        "name": "Sorties d'alarme actives",
+        "state_attributes": {
+          "episode_active": {
+            "name": "Épisode d'alarme actif"
+          },
+          "acknowledged": {
+            "name": "Acquittée"
+          }
+        }
       }
     },
     "button": {
@@ -601,6 +621,9 @@
             "name": "En sourdine jusqu'à"
           }
         }
+      },
+      "acknowledge_alarm": {
+        "name": "Acquitter l'alarme"
       }
     },
     "select": {
@@ -703,6 +726,10 @@
     "notify_targets_none": {
       "title": "{boat} n'a aucun destinataire de notification",
       "description": "La veille de {boat} est armée, mais aucun destinataire de notification n'est configuré : les alarmes ne s'affichent donc que dans Home Assistant. Ajoutez des services notify dans les options **Configurer** du bateau, puis exécutez l'action **Notification de test**."
+    },
+    "alarm_output_missing": {
+      "title": "Les sorties d'alarme de {boat} ne peuvent pas être commandées",
+      "description": "Ces sorties d'alarme sont introuvables ou n'ont pas répondu : {entities}. La veille au mouillage et les notifications continuent de fonctionner, mais ces sorties pourraient ne pas sonner ou s'allumer en cas d'alarme. Réparez les appareils ou modifiez les sorties d'alarme dans les options **Configurer** du bateau, puis exécutez l'action **Notification de test**."
     }
   },
   "exceptions": {
@@ -948,6 +975,9 @@
     },
     "drag_suspected": {
       "message": "Le bateau chasse peut-être. Vérifiez l'ancre ; l'alarme n'a pas été recentrée."
+    },
+    "nothing_to_acknowledge": {
+      "message": "Aucune sortie d'alarme active à acquitter."
     }
   },
   "services": {
@@ -1151,6 +1181,28 @@
           "name": "Proposition",
           "description": "L'identifiant de proposition renvoyé par Estimer la position de l'ancre."
         }
+      }
+    },
+    "acknowledge_alarm": {
+      "name": "Acquitter l'alarme",
+      "description": "Éteint les sorties d'alarme pour l'alarme en cours. Le niveau d'alarme et les notifications ne changent pas.",
+      "fields": {
+        "device_id": {
+          "name": "Bateau",
+          "description": "L'appareil du bateau."
+        },
+        "entity_id": {
+          "name": "Entité",
+          "description": "N'importe quelle entité du bateau."
+        }
+      }
+    }
+  },
+  "selector": {
+    "alarm_outputs_level": {
+      "options": {
+        "critical": "Alarme critique",
+        "warning": "Avertissement et alarme critique"
       }
     }
   }

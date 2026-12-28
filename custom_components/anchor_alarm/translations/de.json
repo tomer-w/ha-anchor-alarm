@@ -86,7 +86,13 @@
           "critical_margin": "Kritischer Zuschlag (Alarmradius = Kettenlänge + Zuschlag)",
           "target_scope": "Ziel-Kettenverhältnis für empfohlene Kettenlänge",
           "critical_repeat": "Wiederholintervall kritisch (0 = einmal)",
-          "heartbeat_time": "Uhrzeit der täglichen Statusmeldung (sendet deine Position)"
+          "heartbeat_time": "Uhrzeit der täglichen Statusmeldung (sendet deine Position)",
+          "alarm_outputs": "Alarmausgänge (Sirenen, Hupen, Lichter)",
+          "alarm_outputs_level": "Ausgänge einschalten bei"
+        },
+        "data_description": {
+          "alarm_outputs": "Schalter, Sirenen, Lichter oder Helfer, die eingeschaltet werden, solange der Alarm aktiv ist, zum Beispiel eine Sirene, ein Hupenrelais oder die Decksbeleuchtung. Nur Ausgänge, die aus waren, werden wieder ausgeschaltet. Mit Alarm quittieren werden sie ausgeschaltet; Alarm und Benachrichtigungen laufen weiter.",
+          "alarm_outputs_level": "Kritisch: nur bei einem kritischen Alarm. Warnung: bei Warnungen und kritischen Alarmen; wird eine Warnung kritisch, schalten sich die Ausgänge auch nach einer Quittierung wieder ein."
         }
       },
       "ais": {
@@ -521,6 +527,9 @@
           },
           "unitless_inputs": {
             "name": "Eingaben ohne Einheit"
+          },
+          "output_faults": {
+            "name": "Fehler bei Alarmausgängen"
           }
         }
       },
@@ -568,6 +577,17 @@
             "name": "Entfernungseinheit"
           }
         }
+      },
+      "alarm_outputs_active": {
+        "name": "Alarmausgänge aktiv",
+        "state_attributes": {
+          "episode_active": {
+            "name": "Alarmphase aktiv"
+          },
+          "acknowledged": {
+            "name": "Quittiert"
+          }
+        }
       }
     },
     "button": {
@@ -601,6 +621,9 @@
             "name": "Stumm bis"
           }
         }
+      },
+      "acknowledge_alarm": {
+        "name": "Alarm quittieren"
       }
     },
     "select": {
@@ -703,6 +726,10 @@
     "notify_targets_none": {
       "title": "{boat} hat keine Benachrichtigungsziele",
       "description": "Die Ankerwache für {boat} ist aktiv, aber es sind keine Benachrichtigungsziele konfiguriert, daher werden Alarme nur in Home Assistant angezeigt. Füge notify-Dienste in den Optionen des Boots unter **Konfigurieren** hinzu und führe dann die Aktion **Testbenachrichtigung** aus."
+    },
+    "alarm_output_missing": {
+      "title": "Alarmausgänge für {boat} können nicht geschaltet werden",
+      "description": "Diese Alarmausgänge fehlen oder haben nicht reagiert: {entities}. Die Ankerwache und die Benachrichtigungen funktionieren weiter, aber diese Ausgänge ertönen oder leuchten bei einem Alarm eventuell nicht. Repariere die Geräte oder ändere die Alarmausgänge in den **Konfigurieren**-Optionen des Boots und führe dann die Aktion **Testbenachrichtigung** aus."
     }
   },
   "exceptions": {
@@ -948,6 +975,9 @@
     },
     "drag_suspected": {
       "message": "Das Boot könnte slippen. Prüfe den Anker; der Alarm wurde nicht neu zentriert."
+    },
+    "nothing_to_acknowledge": {
+      "message": "Es gibt keinen aktiven Alarmausgang zum Quittieren."
     }
   },
   "services": {
@@ -1151,6 +1181,28 @@
           "name": "Vorschlag",
           "description": "Die Vorschlags-ID aus „Ankerposition schätzen“."
         }
+      }
+    },
+    "acknowledge_alarm": {
+      "name": "Alarm quittieren",
+      "description": "Schaltet die Alarmausgänge für den aktuellen Alarm aus. Alarmstufe und Benachrichtigungen ändern sich nicht.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Das Boot-Gerät."
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Eine beliebige Entität des Boots."
+        }
+      }
+    }
+  },
+  "selector": {
+    "alarm_outputs_level": {
+      "options": {
+        "critical": "Kritischer Alarm",
+        "warning": "Warnung und kritischer Alarm"
       }
     }
   }

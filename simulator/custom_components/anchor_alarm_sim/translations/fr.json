@@ -241,6 +241,9 @@
       },
       "heading_off": {
         "name": "Cap coupé"
+      },
+      "alarm_relay": {
+        "name": "Relais d'alarme"
       }
     }
   },

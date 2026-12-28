@@ -102,6 +102,9 @@ class Session:
     drift_base_lat: float | None = None
     drift_base_lon: float | None = None
     drift_base_utc: str | None = None
+    # Alarm outputs this watch switched on (they were off before), and the level acknowledged.
+    outputs_owned: list[str] = field(default_factory=list)
+    outputs_acked_episode: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize."""

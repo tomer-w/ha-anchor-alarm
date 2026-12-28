@@ -86,7 +86,13 @@
           "critical_margin": "Critical margin (alarm radius = rode + margin)",
           "target_scope": "Target scope for suggested rode",
           "critical_repeat": "Critical repeat interval (0 = once)",
-          "heartbeat_time": "Daily heartbeat time (sends your position)"
+          "heartbeat_time": "Daily heartbeat time (sends your position)",
+          "alarm_outputs": "Alarm outputs (sirens, horns, lights)",
+          "alarm_outputs_level": "Switch the outputs on at"
+        },
+        "data_description": {
+          "alarm_outputs": "Switches, sirens, lights or helpers to turn on while the alarm is active, for example a siren, a horn relay or the deck lights. Only outputs that were off are turned off again. Press Acknowledge alarm to turn them off; the alarm and the notifications carry on.",
+          "alarm_outputs_level": "Critical: only for a critical alarm. Warning: for warnings and critical alarms; if a warning becomes critical, the outputs turn on again even after an acknowledgement."
         }
       },
       "ais": {
@@ -521,6 +527,9 @@
           },
           "unitless_inputs": {
             "name": "Inputs without a unit"
+          },
+          "output_faults": {
+            "name": "Alarm output faults"
           }
         }
       },
@@ -568,6 +577,17 @@
             "name": "Distance unit"
           }
         }
+      },
+      "alarm_outputs_active": {
+        "name": "Alarm outputs active",
+        "state_attributes": {
+          "episode_active": {
+            "name": "Alarm episode active"
+          },
+          "acknowledged": {
+            "name": "Acknowledged"
+          }
+        }
       }
     },
     "button": {
@@ -601,6 +621,9 @@
             "name": "Snoozed until"
           }
         }
+      },
+      "acknowledge_alarm": {
+        "name": "Acknowledge alarm"
       }
     },
     "select": {
@@ -703,6 +726,10 @@
     "notify_targets_none": {
       "title": "{boat} has no notification targets",
       "description": "The watch for {boat} is armed, but no notification targets are configured, so alarms only show inside Home Assistant. Add notify services in the boat's **Configure** options, then run the **Test notification** action."
+    },
+    "alarm_output_missing": {
+      "title": "Alarm outputs for {boat} cannot be switched",
+      "description": "These alarm outputs are missing or did not respond: {entities}. The anchor watch and the notifications keep working, but these outputs may not sound or light up in an alarm. Fix the devices or update the alarm outputs in the boat's **Configure** options, then run the **Test notification** action."
     }
   },
   "exceptions": {
@@ -948,6 +975,9 @@
     },
     "drag_suspected": {
       "message": "The boat may be dragging. Check the anchor; the alarm was not re-centred."
+    },
+    "nothing_to_acknowledge": {
+      "message": "There is no active alarm output to acknowledge."
     }
   },
   "services": {
@@ -1151,6 +1181,28 @@
           "name": "Proposal",
           "description": "The proposal ID returned by Estimate anchor position."
         }
+      }
+    },
+    "acknowledge_alarm": {
+      "name": "Acknowledge alarm",
+      "description": "Turn the alarm outputs off for the current alarm. The alarm level and the notifications don't change.",
+      "fields": {
+        "device_id": {
+          "name": "Boat",
+          "description": "The boat device."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the boat."
+        }
+      }
+    }
+  },
+  "selector": {
+    "alarm_outputs_level": {
+      "options": {
+        "critical": "Critical alarm",
+        "warning": "Warning and critical alarm"
       }
     }
   }

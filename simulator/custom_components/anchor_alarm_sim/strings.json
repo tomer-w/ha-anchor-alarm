@@ -241,6 +241,9 @@
       },
       "heading_off": {
         "name": "Heading off"
+      },
+      "alarm_relay": {
+        "name": "Alarm relay"
       }
     }
   },

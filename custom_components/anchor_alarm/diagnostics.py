@@ -38,6 +38,8 @@ TO_REDACT = {
     "name",
     "tracker",
     "notify_targets",
+    "alarm_outputs",
+    "outputs_owned",
     "session_id",
 }
 
@@ -80,6 +82,15 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: AnchorC
                 "failed": len(runtime.notifier.failed),
                 "missing": len(runtime.notifier.missing),
                 "last_error": runtime.notifier.last_error,
+            },
+            "outputs": {
+                "configured": len(runtime.outputs.entities),
+                "threshold": runtime.outputs.threshold,
+                "active": runtime.outputs.active,
+                "episode_active": runtime.outputs.in_episode,
+                "acknowledged": runtime.outputs.acked,
+                "owned": len(runtime.outputs.owned),
+                "faults": sorted(runtime.outputs.faults.values()),
             },
             "samples": {
                 "count": len(runtime.samples.samples),

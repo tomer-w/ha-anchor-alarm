@@ -181,7 +181,8 @@ async def test_options_flow_lengths_in_feet_on_us_installs(hass: HomeAssistant) 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {c.CONF_ROLLER_HEIGHT: 3.3, c.CONF_BOW_OFFSET: 10, c.CONF_NOTIFY_TARGETS: []}
     )
-    thresholds = {str(k): k.default() for k in result["data_schema"].schema if str(k) != c.CONF_HEARTBEAT}
+    schema = result["data_schema"].schema
+    thresholds = {str(k): k.default() for k in schema if callable(getattr(k, "default", None))}
     assert thresholds[c.CONF_WARNING_MARGIN] == round(c.DEFAULTS[c.CONF_WARNING_MARGIN] / 0.3048, 1)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**thresholds, c.CONF_CRITICAL_MARGIN: 50}
@@ -197,4 +198,65 @@ async def test_options_flow_lengths_in_feet_on_us_installs(hass: HomeAssistant) 
     assert entry.options[c.CONF_BOW_OFFSET] == 3.048
     assert entry.options[c.CONF_CRITICAL_MARGIN] == 15.24
     await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def _defaults(result) -> dict:
+    return {
+        str(k): k.default() for k in result["data_schema"].schema if callable(getattr(k, "default", None))
+    }
+
+
+async def test_options_flow_alarm_outputs_apply_live(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    registry = er.async_get(hass)
+    assert not runtime.outputs.configured
+    assert registry.async_get_entity_id("button", c.DOMAIN, f"{entry.entry_id}:acknowledge_alarm") is None
+    hass.states.async_set("siren.horn", "off")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {c.CONF_NOTIFY_TARGETS: []})
+    assert result["step_id"] == "thresholds"
+    keys = {str(k) for k in result["data_schema"].schema}
+    assert {c.CONF_ALARM_OUTPUTS, c.CONF_ALARM_OUTPUTS_LEVEL} <= keys
+    values = {
+        key: c.DEFAULTS[key]
+        for key in (c.CONF_WARNING_MARGIN, c.CONF_CRITICAL_MARGIN, c.CONF_TARGET_SCOPE, c.CONF_REPEAT_MINUTES)
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**values, c.CONF_ALARM_OUTPUTS: ["siren.horn"], c.CONF_ALARM_OUTPUTS_LEVEL: c.LEVEL_WARNING},
+    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _defaults(result))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[c.CONF_ALARM_OUTPUTS] == ["siren.horn"]
+    assert entry.options[c.CONF_ALARM_OUTPUTS_LEVEL] == c.LEVEL_WARNING
+    # Applied live: same runtime, no reload; the entities appear.
+    assert entry.runtime_data is runtime
+    assert runtime.outputs.threshold == c.LEVEL_WARNING
+    assert runtime.outputs.entities == ["siren.horn"]
+    button = registry.async_get_entity_id("button", c.DOMAIN, f"{entry.entry_id}:acknowledge_alarm")
+    assert button and hass.states.get(button) is not None
+    sensor = registry.async_get_entity_id("binary_sensor", c.DOMAIN, f"{entry.entry_id}:alarm_outputs_active")
+    assert sensor and hass.states.get(sensor).state == "off"
+
+    # Clearing the option removes them again, still without a reload.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {c.CONF_NOTIFY_TARGETS: []})
+    field = next(k for k in result["data_schema"].schema if str(k) == c.CONF_ALARM_OUTPUTS)
+    assert field.description == {"suggested_value": ["siren.horn"]}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, c.CONF_ALARM_OUTPUTS_LEVEL: c.LEVEL_CRITICAL}
+    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _defaults(result))
+    await hass.async_block_till_done()
+    assert entry.options[c.CONF_ALARM_OUTPUTS] == []
+    assert entry.options[c.CONF_ALARM_OUTPUTS_LEVEL] == c.LEVEL_CRITICAL
+    assert entry.runtime_data is runtime
+    assert not runtime.outputs.configured
+    assert registry.async_get_entity_id("button", c.DOMAIN, f"{entry.entry_id}:acknowledge_alarm") is None
+    assert hass.states.get(button) is None
     assert await hass.config_entries.async_unload(entry.entry_id)

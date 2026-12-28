@@ -20,6 +20,7 @@ DEPTH_KEYS = frozenset({"suggested_rode"})
 WIND_DIR_KEYS = frozenset({"wind_shift_delta", "wind_shift", "rebaseline_wind"})
 AWA_KEYS = frozenset({"awa_out_of_window"})
 AIS_KEYS = frozenset({"nearest_ais_vessel", "ais_proximity", "ais_neighbour_drag", "ais_notifications"})
+OUTPUT_KEYS = frozenset({"alarm_outputs_active", "acknowledge_alarm"})
 
 
 def available_keys(
@@ -37,6 +38,8 @@ def available_keys(
         unused |= AWA_KEYS
     if runtime.ais is None:
         unused |= AIS_KEYS
+    if not runtime.outputs.configured:
+        unused |= OUTPUT_KEYS
     ent_reg = er.async_get(hass)
     for key in keys & unused:
         if old := ent_reg.async_get_entity_id(platform, DOMAIN, f"{runtime.entry.entry_id}:{key}"):

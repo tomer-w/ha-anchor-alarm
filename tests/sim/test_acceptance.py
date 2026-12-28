@@ -602,3 +602,26 @@ async def test_calm_cluster_has_not_enough_data(hass: HomeAssistant, clock: Fake
     assert result["status"] == "not_enough_data", result
     assert "wind_too_light" in result["reasons"]
     assert "proposal_id" not in result and "latitude" not in result
+
+
+async def test_slow_drag_drives_the_alarm_relay_until_acknowledged(
+    hass: HomeAssistant, clock: FakeClock
+) -> None:
+    sim, boat = await _setup(hass)
+    relay = _eid(hass, "switch", SIM, f"{sim.entry.entry_id}:alarm_relay")
+    assert hass.states.get(relay).state == "off"
+    hass.config_entries.async_update_entry(
+        boat.entry, options={**boat.entry.options, c.CONF_ALARM_OUTPUTS: [relay]}
+    )
+    await hass.async_block_till_done()
+    history = await _run(hass, clock, sim, boat, "slow_drag", 10)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert history[-1][1] == c.LEVEL_CRITICAL
+    assert hass.states.get(relay).state == "on"
+    active = _eid(hass, "binary_sensor", c.DOMAIN, f"{boat.entry.entry_id}:alarm_outputs_active")
+    assert hass.states.get(active).state == "on"
+    await hass.services.async_call(c.DOMAIN, "acknowledge_alarm", {"entity_id": active}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(relay).state == "off"
+    assert hass.states.get(active).state == "off"
+    assert boat.snapshot.level == c.LEVEL_CRITICAL  # acknowledging silences the relay, not the alarm

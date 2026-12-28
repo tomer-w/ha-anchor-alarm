@@ -4,6 +4,9 @@
       "snooze_alarm": {
         "default": "mdi:bell-sleep"
       },
+      "acknowledge_alarm": {
+        "default": "mdi:alarm-light-off"
+      },
       "reset_sector_bearing": {
         "default": "mdi:compass-rose"
       },
@@ -68,6 +71,12 @@
       }
     },
     "binary_sensor": {
+      "alarm_outputs_active": {
+        "default": "mdi:alarm-light-off",
+        "state": {
+          "on": "mdi:alarm-light"
+        }
+      },
       "awa_out_of_window": {
         "default": "mdi:windsock"
       },
@@ -157,6 +166,9 @@
     },
     "snooze_alarm": {
       "service": "mdi:bell-sleep"
+    },
+    "acknowledge_alarm": {
+      "service": "mdi:alarm-light-off"
     },
     "fix_drop": {
       "service": "mdi:map-clock"

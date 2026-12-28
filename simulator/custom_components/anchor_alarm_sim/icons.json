@@ -46,6 +46,12 @@
       },
       "heading_off": {
         "default": "mdi:compass-off"
+      },
+      "alarm_relay": {
+        "default": "mdi:alarm-light-off",
+        "state": {
+          "on": "mdi:alarm-light"
+        }
       }
     },
     "select": {

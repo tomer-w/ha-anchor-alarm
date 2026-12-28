@@ -11,7 +11,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import AnchorEntity, available_keys
+from .entity import OUTPUT_KEYS, AnchorEntity, available_keys
 from .runtime import AnchorConfigEntry, BoatRuntime
 
 
@@ -32,6 +32,7 @@ BUTTONS: tuple[AnchorButtonDescription, ...] = (
         key="reset_sector_bearing", press_fn=lambda rt, ctx: rt.async_set_fixed_bearing(None)
     ),
     AnchorButtonDescription(key="snooze_alarm", press_fn=lambda rt, _ctx: rt.async_snooze()),
+    AnchorButtonDescription(key="acknowledge_alarm", press_fn=lambda rt, _ctx: rt.async_acknowledge()),
 )
 
 
@@ -45,6 +46,11 @@ async def async_setup_entry(
     keys = available_keys(hass, runtime, Platform.BUTTON, (d.key for d in BUTTONS))
     async_add_entities(AnchorButton(runtime, d) for d in BUTTONS if d.key in keys)
 
+    def add_output_entities() -> None:
+        async_add_entities(AnchorButton(runtime, d) for d in BUTTONS if d.key in OUTPUT_KEYS)
+
+    runtime.outputs.platform_adders.append(add_output_entities)
+
 
 class AnchorButton(AnchorEntity, ButtonEntity):
     """Action button."""
@@ -57,6 +63,8 @@ class AnchorButton(AnchorEntity, ButtonEntity):
         elif self.entity_description.key == "snooze_alarm":
             until = self.runtime.snoozed_until
             self._attr_extra_state_attributes = {"snoozed_until": until.isoformat() if until else None}
+        elif self.entity_description.key == "acknowledge_alarm":
+            self._attr_available = self.runtime.outputs.can_acknowledge
 
     async def async_press(self) -> None:
         """Handle press."""

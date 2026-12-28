@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import const as c
-from .entity import AnchorEntity, available_keys
+from .entity import OUTPUT_KEYS, AnchorEntity, available_keys
 from .runtime import AnchorConfigEntry, BoatRuntime
 
 
@@ -115,6 +115,15 @@ BINARY_SENSORS: tuple[AnchorBinaryDescription, ...] = (
         attrs_fn=lambda rt: rt.ais.warning_attrs(c.AIS_NEIGHBOUR_DRAG) if rt.ais else {},
     ),
     AnchorBinaryDescription(
+        key="alarm_outputs_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        is_on_fn=lambda rt: rt.outputs.active is True,
+        attrs_fn=lambda rt: {
+            "episode_active": rt.outputs.in_episode,
+            "acknowledged": rt.outputs.acked is not None,
+        },
+    ),
+    AnchorBinaryDescription(
         key="watch_fault",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -124,6 +133,7 @@ BINARY_SENSORS: tuple[AnchorBinaryDescription, ...] = (
             "samples_fault": rt.samples_fault,
             "unavailable_inputs": dict(rt.unavailable_inputs),
             "unitless_inputs": dict(rt.unitless_inputs),
+            "output_faults": dict(rt.outputs.faults),
         },
     ),
     AnchorBinaryDescription(
@@ -150,6 +160,11 @@ async def async_setup_entry(
     runtime = entry.runtime_data
     keys = available_keys(hass, runtime, Platform.BINARY_SENSOR, (d.key for d in BINARY_SENSORS))
     async_add_entities(AnchorBinarySensor(runtime, d) for d in BINARY_SENSORS if d.key in keys)
+
+    def add_output_entities() -> None:
+        async_add_entities(AnchorBinarySensor(runtime, d) for d in BINARY_SENSORS if d.key in OUTPUT_KEYS)
+
+    runtime.outputs.platform_adders.append(add_output_entities)
 
 
 class AnchorBinarySensor(AnchorEntity, BinarySensorEntity):

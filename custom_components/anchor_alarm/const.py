@@ -41,6 +41,8 @@ CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_AIS_ENABLED = "ais_enabled"
 CONF_AIS_MAX_TARGETS = "ais_max_targets"
 CONF_AIS_PROXIMITY = "ais_proximity_distance"
+CONF_ALARM_OUTPUTS = "alarm_outputs"
+CONF_ALARM_OUTPUTS_LEVEL = "alarm_outputs_level"
 
 MIN_WARNING_FRACTION = 0.5
 
@@ -57,6 +59,10 @@ SOG_THRESHOLD_KN = 1.2
 MARINA_RADIUS_M = 15.0
 AIS_RANGE_M = 500.0
 AIS_DRAG_MARGIN_M = 15.0
+# Alarm outputs: entity domains that can be switched, the call timeout and the test pulse length.
+OUTPUT_DOMAINS = ("switch", "siren", "light", "input_boolean")
+OUTPUT_CALL_TIMEOUT_S = 10.0
+OUTPUT_PULSE_S = 3.0
 
 DEFAULTS: dict[str, object] = {
     CONF_ROLLER_HEIGHT: 1.0,
@@ -72,6 +78,8 @@ DEFAULTS: dict[str, object] = {
     CONF_AIS_ENABLED: True,
     CONF_AIS_MAX_TARGETS: 20,
     CONF_AIS_PROXIMITY: 30.0,
+    CONF_ALARM_OUTPUTS: [],
+    CONF_ALARM_OUTPUTS_LEVEL: "critical",
 }
 
 

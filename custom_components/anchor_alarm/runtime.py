@@ -35,6 +35,7 @@ from .inputs import is_unitless, numeric_reading, tracker_position, tracker_sog
 from .magvar import VariationCache, async_get_model
 from .models import Session, Settings, Snapshot
 from .notifications import NotificationDispatcher
+from .outputs import AlarmOutputs
 from .receiver_clock import (
     FRESH_VERDICTS,
     MISSING_FALLBACK_S,
@@ -144,6 +145,7 @@ class BoatRuntime:
         self.receiver_clock = ReceiverClock()
         self.stale_reports = 0
         self.notifier = NotificationDispatcher(hass, self)
+        self.outputs = AlarmOutputs(hass, self)
         self.signal = f"{c.DOMAIN}_update_{entry.entry_id}"
         self._store = session_store(hass, entry.entry_id)
         self._samples_store = samples_store(hass, entry.entry_id)
@@ -201,8 +203,8 @@ class BoatRuntime:
 
     @property
     def watch_fault(self) -> bool:
-        """True when durable state or inputs have a problem."""
-        return bool(self.store_fault or self.unavailable_inputs)
+        """True when durable state, inputs or alarm outputs have a problem."""
+        return bool(self.store_fault or self.unavailable_inputs or self.outputs.faults)
 
     def now(self) -> float:
         """Monotonic seconds."""
@@ -262,6 +264,7 @@ class BoatRuntime:
             self.engine.armed,
             self.engine.session.position_critical,
         )
+        self.outputs.setup()
         try:
             sample_data = await self._samples_store.async_load()
             _LOGGER.debug("Sample store load: outcome=%s", "loaded" if sample_data else "empty")
@@ -311,9 +314,15 @@ class BoatRuntime:
             # Notify services may not be registered yet while Home Assistant is starting.
             self._unsubs.append(async_at_started(self.hass, self._async_restart_notify))
         self._unsubs.append(async_at_started(self.hass, self._start_input_grace))
+        self._unsubs.append(async_at_started(self.hass, self._start_outputs))
         if self.ais_enabled:
             self.ais = AisWatch(self.hass, self)
             await self.ais.async_setup()
+
+    @callback
+    def _start_outputs(self, _hass: HomeAssistant) -> None:
+        self.outputs.start()
+        self.notify_state_changed()
 
     @callback
     def _start_input_grace(self, _hass: HomeAssistant) -> None:
@@ -376,6 +385,7 @@ class BoatRuntime:
             self.ais.async_unload()
         self.notifier.stop_repeat()
         self._end_snooze()
+        self.outputs.unload()
         self.listeners_ready = False
         ir.async_delete_issue(self.hass, c.DOMAIN, self._targets_issue_id)
         await self._async_flush()
@@ -582,6 +592,7 @@ class BoatRuntime:
                 self._end_snooze()
         if snap.mode != prev.mode:
             self.check_notify_targets()
+        self.outputs.update(snap)
         async_dispatcher_send(self.hass, self.signal)
         return snap
 
@@ -874,6 +885,11 @@ class BoatRuntime:
             await self.notifier.async_send_when_available(message, critical, event=event)
             return
         await self.notifier.async_send(message, critical, event=event)
+
+    @callback
+    def save_session_soon(self) -> None:
+        """Save the session in the background; a failure sets Watch fault."""
+        self.hass.async_create_task(self._async_save_session(raise_errors=False), eager_start=True)
 
     async def _async_save_session(self, raise_errors: bool = True) -> None:
         _LOGGER.debug("Saving anchor watch session: mode=%s", self.engine.session.mode)
@@ -1275,8 +1291,20 @@ class BoatRuntime:
         """Explicit fixed sector bearing (None resets to the Set bearing)."""
         await self._async_command(lambda: self.engine.set_fixed_bearing(value))
 
+    async def async_acknowledge(self) -> None:
+        """Switch the alarm outputs off for the current episode; the alarm itself stays active."""
+        if not self.outputs.can_acknowledge:
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="nothing_to_acknowledge"
+            )
+        level = self.snapshot.level
+        self._trace_crew_action("acknowledge_alarm", level=level)
+        self.outputs.acknowledge(level)
+        self.notify_state_changed()
+
     async def async_test_notification(self) -> None:
-        """Send a test notification and report failures."""
+        """Send a test notification, pulse the alarm outputs and report failures."""
+        self.outputs.pulse()
         if not self.notifier.targets:
             raise ServiceValidationError(translation_domain=c.DOMAIN, translation_key="no_notify_targets")
         await self.notifier.async_send(await self.notifier.async_text("notify_test"), event="test")
@@ -1299,5 +1327,6 @@ class BoatRuntime:
         self.engine.update_settings(settings_from_entry(self.entry))
         if self.listeners_ready:
             self._setup_heartbeat()
+        self.outputs.apply_options()
         self.evaluate(trigger="settings")
         self.check_notify_targets()

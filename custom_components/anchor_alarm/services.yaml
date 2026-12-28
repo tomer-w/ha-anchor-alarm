@@ -123,6 +123,16 @@ test_notification:
       selector:
         entity:
           integration: anchor_alarm
+acknowledge_alarm:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: anchor_alarm
+    entity_id:
+      selector:
+        entity:
+          integration: anchor_alarm
 snooze_alarm:
   fields:
     device_id:

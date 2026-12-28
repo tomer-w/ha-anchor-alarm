@@ -36,6 +36,19 @@ LENGTH_KEYS = {
     c.CONF_AIS_PROXIMITY,
 }
 
+OUTPUTS_SELECTOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=list(c.OUTPUT_DOMAINS), multiple=True)
+)
+OUTPUTS_LEVEL_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[c.LEVEL_CRITICAL, c.LEVEL_WARNING],
+        translation_key=c.CONF_ALARM_OUTPUTS_LEVEL,
+        mode=selector.SelectSelectorMode.LIST,
+    )
+)
+# Thresholds-page options that are not numbers.
+NON_NUMERIC_THRESHOLDS = {c.CONF_HEARTBEAT, c.CONF_ALARM_OUTPUTS, c.CONF_ALARM_OUTPUTS_LEVEL}
+
 DASHBOARDS_URL = "https://my.home-assistant.io/redirect/lovelace_dashboards/"
 
 
@@ -327,10 +340,16 @@ class AnchorAlarmOptionsFlow(OptionsFlow):
                     {
                         k: _stored(self.hass, k, v, self._options.get(k, c.DEFAULTS.get(k)))
                         for k, v in user_input.items()
-                        if k != c.CONF_HEARTBEAT
+                        if k not in NON_NUMERIC_THRESHOLDS
                     }
                 )
                 self._options[c.CONF_HEARTBEAT] = user_input.get(c.CONF_HEARTBEAT) or ""
+                self._options[c.CONF_ALARM_OUTPUTS] = list(user_input.get(c.CONF_ALARM_OUTPUTS) or [])
+                self._options[c.CONF_ALARM_OUTPUTS_LEVEL] = (
+                    c.LEVEL_WARNING
+                    if user_input.get(c.CONF_ALARM_OUTPUTS_LEVEL) == c.LEVEL_WARNING
+                    else c.LEVEL_CRITICAL
+                )
                 return await self.async_step_ais()
         schema: dict[Any, Any] = {}
         for key, lo, hi, step, unit in THRESHOLDS:
@@ -341,6 +360,14 @@ class AnchorAlarmOptionsFlow(OptionsFlow):
                 c.CONF_HEARTBEAT, description={"suggested_value": self._options.get(c.CONF_HEARTBEAT) or None}
             )
         ] = selector.TimeSelector()
+        schema[
+            vol.Optional(
+                c.CONF_ALARM_OUTPUTS,
+                description={"suggested_value": list(self._options.get(c.CONF_ALARM_OUTPUTS) or [])},
+            )
+        ] = OUTPUTS_SELECTOR
+        level = self._options.get(c.CONF_ALARM_OUTPUTS_LEVEL) or c.LEVEL_CRITICAL
+        schema[vol.Required(c.CONF_ALARM_OUTPUTS_LEVEL, default=level)] = OUTPUTS_LEVEL_SELECTOR
         return self.async_show_form(step_id="thresholds", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_ais(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

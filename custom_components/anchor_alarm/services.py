@@ -150,6 +150,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def test_notification(call: ServiceCall) -> None:
         await (await _runtime(hass, call)).async_test_notification()
 
+    async def acknowledge_alarm(call: ServiceCall) -> None:
+        await (await _runtime(hass, call)).async_acknowledge()
+
     async def snooze_alarm(call: ServiceCall) -> None:
         await (await _runtime(hass, call)).async_snooze(call.data.get("minutes"))
 
@@ -182,6 +185,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, "fix_drop", fix_drop, FIX_DROP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     hass.services.async_register(DOMAIN, "snooze_alarm", snooze_alarm, SNOOZE_SCHEMA)
+    hass.services.async_register(DOMAIN, "acknowledge_alarm", acknowledge_alarm, BASE_SCHEMA)
     hass.services.async_register(DOMAIN, "drop_anchor", drop_anchor, DROP_SCHEMA)
     hass.services.async_register(DOMAIN, "anchor_set", anchor_set, BASE_SCHEMA)
     hass.services.async_register(DOMAIN, "marina_mode", marina_mode, BASE_SCHEMA)
