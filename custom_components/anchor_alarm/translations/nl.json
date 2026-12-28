@@ -143,7 +143,8 @@
             "state": {
               "bow": "Boeg (GPS plus afstand)",
               "gps": "GPS-positie",
-              "manual": "Handmatig"
+              "manual": "Handmatig",
+              "track": "Uit het spoor"
             }
           },
           "set_method": {
@@ -886,6 +887,12 @@
     },
     "notify_ais_clear": {
       "message": "✅ AIS: geen schepen meer te dichtbij."
+    },
+    "no_track_at_time": {
+      "message": "Er is geen spoorpositie op dat tijdstip. Kies een tijd met GPS-posities, tussen het laatste anker lichten (hooguit 2 uur geleden) en het laten vallen van het anker."
+    },
+    "fix_drop_time_required": {
+      "message": "Geef precies één van time of minutes_earlier op."
     }
   },
   "services": {
@@ -1034,6 +1041,28 @@
         "minutes": {
           "name": "Minuten",
           "description": "Hoe lang stil blijven (standaard 15)."
+        }
+      }
+    },
+    "fix_drop": {
+      "name": "Ankerpositie corrigeren",
+      "description": "Verplaatst het ankerpunt naar waar de boot op een eerder tijdstip was, volgens het opgenomen spoor (het anker ging uit voordat Anker laten vallen werd ingedrukt). Voor anker worden ankerlijnlengte, scope en alarmstraal opnieuw berekend.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Het apparaat van de boot."
+        },
+        "entity_id": {
+          "name": "Entiteit",
+          "description": "Een willekeurige entiteit van de boot."
+        },
+        "time": {
+          "name": "Tijd",
+          "description": "Wanneer het anker werkelijk uitging."
+        },
+        "minutes_earlier": {
+          "name": "Minuten eerder",
+          "description": "Hoeveel minuten voor het vastgelegde laten vallen het anker uitging."
         }
       }
     }

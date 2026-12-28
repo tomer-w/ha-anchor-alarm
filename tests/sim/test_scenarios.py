@@ -52,6 +52,17 @@ def test_drop_and_set_actions_order() -> None:
     assert actions == ["drop", "set"]
 
 
+def test_late_drop_lifts_drops_late_then_sets() -> None:
+    frames = list(ScenarioEngine("late_drop", ORIGIN, 60).frames())
+    actions = [a for f in frames for a in f.actions]
+    assert actions == ["lift", "drop", "set"]
+    stop = next(f for f in frames if f.phase == "stop")
+    drop = next(f for f in frames if f.actions == ["drop"])
+    assert drop.wall - stop.wall == pytest.approx(600, abs=1)  # pressed 10 min after the stop, in real time
+    approach = [f for f in frames if f.phase == "approach"]
+    assert all(f.state.heading == WIND_FROM and f.state.sog == 2.0 for f in approach)
+
+
 def test_unknown() -> None:
     with pytest.raises(ValueError):
         ScenarioEngine("nope", ORIGIN)

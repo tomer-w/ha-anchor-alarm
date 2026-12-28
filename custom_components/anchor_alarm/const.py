@@ -179,6 +179,22 @@ TRACK_LOW_ACCURACY_WEIGHT = 0.25
 TRACK_MAX_REJECTS = 3
 TRACK_INTERP_MAX_S = 30.0
 
+# Drop-moment detection on a track window (time slider suggestion).
+DROP_SOG_SMOOTH_S = 30.0
+DROP_APPROACH_KN = 1.0
+DROP_APPROACH_S = 60.0
+# The approach may end this long before the stop (slowing down in between).
+DROP_APPROACH_GAP_S = 120.0
+DROP_STOP_KN = 0.3
+DROP_STOP_S = 20.0
+# The smoothed SOG lags: the stop starts at the earliest preceding bin within this distance.
+DROP_STOP_RADIUS_M = 3.0
+DROP_FALL_BACK_M = 10.0
+DROP_FALL_BACK_S = 15 * 60.0
+DROP_FALL_BACK_ANGLE = 120.0
+# How far back the time slider reaches and the largest minutes_earlier.
+FIX_DROP_MAX_MINUTES = 120
+
 # Circle fit and its gates.
 FIT_MAX_ITERATIONS = 5
 FIT_STEP_STOP_M = 0.01

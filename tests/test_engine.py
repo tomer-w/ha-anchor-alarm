@@ -644,3 +644,67 @@ def test_restore_session_enters_stale_immediately() -> None:
 def test_corrupt_session_rejected() -> None:
     with pytest.raises(ValueError):
         Session.from_dict({"mode": "bogus"})
+
+
+def test_redrop_dropped_moves_drop_point() -> None:
+    h = Harness()
+    h.fix()
+    h.engine.drop(h.t, h.utc(), 5.0)
+    lat, lon = destination(LAT, LON, 90, 30)
+    shift, recomputed = h.engine.redrop(T0 - timedelta(minutes=5), lat, lon)
+    s = h.engine.session
+    assert shift == pytest.approx(30, abs=0.1)
+    assert not recomputed
+    assert (s.drop_lat, s.drop_lon) == (lat, lon)
+    assert s.drop_method == "track"
+    assert s.drop_utc == (T0 - timedelta(minutes=5)).isoformat()
+    assert s.mode == c.MODE_DROPPED
+
+
+def test_redrop_anchored_recomputes_rode_and_keeps_override() -> None:
+    h = Harness()
+    h.anchor(back=10)
+    h.engine.set_radius_override(80)
+    h.engine.session.center_overridden = True
+    rode_before = h.engine.session.rode
+    # The anchor really went down 25 m east of where Drop was pressed.
+    lat, lon = destination(LAT, LON, 90, 25)
+    shift, recomputed = h.engine.redrop(T0 - timedelta(minutes=8), lat, lon)
+    s = h.engine.session
+    assert shift == pytest.approx(25, abs=0.1)
+    assert recomputed
+    assert (s.anchor_lat, s.anchor_lon) == (lat, lon)
+    assert (s.drop_lat, s.drop_lon) == (lat, lon)
+    assert s.horizontal == pytest.approx(35, abs=0.1)
+    assert s.rode == pytest.approx((35**2 + 6**2) ** 0.5, abs=0.1)  # depth 5 + roller 1
+    assert s.rode > rode_before
+    assert s.scope == pytest.approx(s.rode / 6, abs=0.01)
+    assert s.set_bearing == pytest.approx(270, abs=0.5)
+    assert s.radius_override == 80
+    assert not s.center_overridden
+    assert s.mode == c.MODE_ANCHORED
+    assert h.engine.evaluate(h.t).radius == 80
+
+
+def test_redrop_anchored_without_set_position_moves_centre_only() -> None:
+    h = Harness()
+    h.anchor(back=30)
+    s = h.engine.session
+    s.set_lat = s.set_lon = None  # a session set before the set position was recorded
+    rode = s.rode
+    lat, lon = destination(LAT, LON, 0, 12)
+    shift, recomputed = h.engine.redrop(T0, lat, lon)
+    assert shift == pytest.approx(12, abs=0.1)
+    assert not recomputed
+    assert s.rode == rode
+    assert (s.anchor_lat, s.anchor_lon) == (lat, lon)
+
+
+def test_redrop_requires_dropped_or_anchored() -> None:
+    h = Harness()
+    h.fix()
+    with pytest.raises(CommandError, match="invalid_mode"):
+        h.engine.redrop(T0, LAT, LON)
+    h.engine.marina(h.t, h.utc())
+    with pytest.raises(CommandError, match="invalid_mode"):
+        h.engine.redrop(T0, LAT, LON)

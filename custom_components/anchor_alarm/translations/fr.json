@@ -143,7 +143,8 @@
             "state": {
               "bow": "Étrave (GPS + décalage)",
               "gps": "Position GPS",
-              "manual": "Manuelle"
+              "manual": "Manuelle",
+              "track": "D'après la trace"
             }
           },
           "set_method": {
@@ -886,6 +887,12 @@
     },
     "notify_ais_clear": {
       "message": "✅ AIS : plus aucun navire n'est trop proche."
+    },
+    "no_track_at_time": {
+      "message": "Aucune position de la trace à cette heure. Choisissez une heure avec des positions GPS, entre le dernier relevage de l'ancre (au plus 2 heures avant) et le mouillage."
+    },
+    "fix_drop_time_required": {
+      "message": "Indiquez soit time, soit minutes_earlier, mais pas les deux."
     }
   },
   "services": {
@@ -1034,6 +1041,28 @@
         "minutes": {
           "name": "Minutes",
           "description": "Durée de la sourdine (15 par défaut)."
+        }
+      }
+    },
+    "fix_drop": {
+      "name": "Corriger la position de mouillage",
+      "description": "Déplace le point de mouillage à la position du bateau à une heure antérieure, d'après la trace enregistrée (l'ancre est tombée avant l'appui sur Mouiller l'ancre). Au mouillage, la longueur de mouillage, le scope et le rayon d'alarme sont recalculés.",
+      "fields": {
+        "device_id": {
+          "name": "Bateau",
+          "description": "L'appareil du bateau."
+        },
+        "entity_id": {
+          "name": "Entité",
+          "description": "N'importe quelle entité du bateau."
+        },
+        "time": {
+          "name": "Heure",
+          "description": "L'heure à laquelle l'ancre est réellement tombée."
+        },
+        "minutes_earlier": {
+          "name": "Minutes plus tôt",
+          "description": "Combien de minutes avant le mouillage enregistré l'ancre est tombée."
         }
       }
     }

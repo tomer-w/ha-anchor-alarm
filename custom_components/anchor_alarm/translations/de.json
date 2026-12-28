@@ -143,7 +143,8 @@
             "state": {
               "bow": "Bug (GPS plus Versatz)",
               "gps": "GPS-Position",
-              "manual": "Manuell"
+              "manual": "Manuell",
+              "track": "Aus der Spur"
             }
           },
           "set_method": {
@@ -886,6 +887,12 @@
     },
     "notify_ais_clear": {
       "message": "✅ AIS: Kein Schiff ist mehr zu nah."
+    },
+    "no_track_at_time": {
+      "message": "Zu diesem Zeitpunkt gibt es keine Position in der Spur. Wähle eine Zeit mit GPS-Positionen zwischen dem letzten Ankerlichten (höchstens 2 Stunden zurück) und dem Ankerwerfen."
+    },
+    "fix_drop_time_required": {
+      "message": "Gib genau eines von time oder minutes_earlier an."
     }
   },
   "services": {
@@ -1034,6 +1041,28 @@
         "minutes": {
           "name": "Minuten",
           "description": "Wie lange stumm bleiben (Standard 15)."
+        }
+      }
+    },
+    "fix_drop": {
+      "name": "Ankerposition korrigieren",
+      "description": "Verschiebt den Ankerpunkt anhand der aufgezeichneten Spur dorthin, wo das Boot zu einem früheren Zeitpunkt war (der Anker fiel, bevor Anker werfen gedrückt wurde). Vor Anker werden Kettenlänge, Scope und Alarmradius neu berechnet.",
+      "fields": {
+        "device_id": {
+          "name": "Boot",
+          "description": "Das Boot-Gerät."
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Eine beliebige Entität des Boots."
+        },
+        "time": {
+          "name": "Zeit",
+          "description": "Wann der Anker tatsächlich gefallen ist."
+        },
+        "minutes_earlier": {
+          "name": "Minuten früher",
+          "description": "Wie viele Minuten vor dem aufgezeichneten Ankerwerfen der Anker gefallen ist."
         }
       }
     }

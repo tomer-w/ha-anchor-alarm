@@ -12,12 +12,57 @@ from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
 from .const import DOMAIN, MODE_IDLE
+from .engine import CommandError
+from .runtime import BoatRuntime
 
 
 @callback
 def async_setup(hass: HomeAssistant) -> None:
     """Register websocket commands."""
     websocket_api.async_register_command(hass, ws_map_positions)
+    websocket_api.async_register_command(hass, ws_track_window)
+
+
+def _readable_runtime(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> BoatRuntime | None:
+    """The boat's runtime if the user may read its positions; otherwise send an error."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Boat not found")
+        return None
+    runtime = entry.runtime_data
+    anchor_entity = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}:anchor_location"
+    )
+    # The tracker is always checked; the anchor sensor too unless it was deleted from the registry.
+    for entity_id in (anchor_entity, runtime.tracker):
+        if entity_id is not None and not connection.user.permissions.check_entity(entity_id, POLICY_READ):
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return None
+    return runtime
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/track_window",
+        vol.Required("entry_id"): str,
+    }
+)
+@callback
+def ws_track_window(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the track before the drop (or set) with a suggested drop moment, for the time slider."""
+    runtime = _readable_runtime(hass, connection, msg)
+    if runtime is None:
+        return
+    try:
+        payload = runtime.track_window_payload()
+    except CommandError as err:
+        connection.send_error(msg["id"], err.key, f"Not available in mode {runtime.snapshot.mode}")
+        return
+    connection.send_result(msg["id"], payload)
 
 
 @websocket_api.websocket_command(
@@ -36,20 +81,10 @@ def ws_map_positions(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return the current bow position and session samples."""
-    entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Boat not found")
+    runtime = _readable_runtime(hass, connection, msg)
+    if runtime is None:
         return
-    runtime = entry.runtime_data
-    anchor_entity = er.async_get(hass).async_get_entity_id(
-        "sensor", DOMAIN, f"{entry.entry_id}:anchor_location"
-    )
     user = connection.user
-    # The tracker is always checked; the anchor sensor too unless it was deleted from the registry.
-    for entity_id in (anchor_entity, runtime.tracker):
-        if entity_id is not None and not user.permissions.check_entity(entity_id, POLICY_READ):
-            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
-            return
     snap = runtime.snapshot
     samples = runtime.samples
     session_id = snap.session_id if snap.mode != MODE_IDLE else None

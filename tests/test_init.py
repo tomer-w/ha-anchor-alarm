@@ -910,3 +910,144 @@ async def test_missing_receiver_time_falls_back_to_report_time(
     diag = rt.receiver_clock
     assert (diag.fallbacks, diag.returns) == (1, 1)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def approach_and_fall_back(hass: HomeAssistant, clock: FakeClock) -> float:
+    """Idle track: motor east at ~2 kn onto the origin, stop, fall back 25 m west. Returns the stop time."""
+    await move(hass, clock, 270, 185, dt=60)
+    for k in range(1, 19):
+        await move(hass, clock, 270, max(185 - 10.3 * k, 0), dt=10)
+    stop_ts = dt_util.utcnow().timestamp()
+    for _ in range(3):
+        await move(hass, clock, 270, 0, dt=10)
+    for k in range(1, 25):
+        await move(hass, clock, 270, 25 * k / 24, dt=10)
+    for _ in range(6):
+        await move(hass, clock, 270, 25, dt=10)
+    return stop_ts
+
+
+async def track_window(client, entry) -> dict:
+    await client.send_json_auto_id({"type": f"{c.DOMAIN}/track_window", "entry_id": entry.entry_id})
+    return await client.receive_json()
+
+
+async def test_fix_drop_from_track_window(hass: HomeAssistant, clock: FakeClock, hass_ws_client) -> None:
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    client = await hass_ws_client(hass)
+    msg = await track_window(client, entry)
+    assert not msg["success"] and msg["error"]["code"] == "invalid_mode"
+
+    stop_ts = await approach_and_fall_back(hass, clock)
+    target = {"entity_id": eid(hass, "sensor", "alarm_level", entry)}
+    await hass.services.async_call(c.DOMAIN, "drop_anchor", target, blocking=True)
+    drop_ts = dt_util.utcnow().timestamp()
+    client = await hass_ws_client(hass)  # time jumps above would time a long-open socket out
+    msg = await track_window(client, entry)
+    assert msg["success"]
+    result = msg["result"]
+    assert result["current_drop_ts"] == pytest.approx(drop_ts)
+    assert result["current"] == {
+        "lat": runtime.engine.session.drop_lat,
+        "lon": runtime.engine.session.drop_lon,
+    }
+    assert len(result["points"]) > 40
+    assert all(len(p) == 4 for p in result["points"])
+    assert result["coverage"]["gap_reason"] == "restart"
+    assert result["coverage"]["window_to_ts"] == pytest.approx(drop_ts)
+    suggested = result["suggested"]
+    assert suggested is not None and abs(suggested["ts"] - stop_ts) <= 20
+
+    response = await hass.services.async_call(
+        c.DOMAIN,
+        "fix_drop",
+        {**target, "time": datetime.fromtimestamp(suggested["ts"], dt_util.UTC)},
+        blocking=True,
+        return_response=True,
+    )
+    assert response["method"] == "track"
+    assert response["recomputed"] is False
+    assert response["shift_m"] >= 20
+    session = runtime.engine.session
+    assert session.drop_method == "track"
+    assert datetime.fromisoformat(session.drop_utc).timestamp() == pytest.approx(suggested["ts"])
+
+    # Set 25 m downwind; then shift the anchor one minute earlier: rode recomputed from the set point.
+    await hass.services.async_call(c.DOMAIN, "anchor_set", target, blocking=True)
+    assert session.mode == c.MODE_ANCHORED
+    rode = session.rode
+    response = await hass.services.async_call(
+        c.DOMAIN, "fix_drop", {**target, "minutes_earlier": 1}, blocking=True, return_response=True
+    )
+    assert response["recomputed"] is True
+    assert response["shift_m"] > 0
+    assert session.rode != rode
+    trace = [d for d in runtime.recent_decisions() if d["event"] == "crew_action"]
+    assert [d["action"] for d in trace] == ["fix_drop", "fix_drop"]
+    assert trace[-1]["minutes_earlier"] == pytest.approx(1)
+    assert not any(key in d for d in trace for key in ("lat", "lon", "latitude", "longitude"))
+    assert str(round(LAT, 3)) not in str(trace)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_fix_drop_validation(hass: HomeAssistant, clock: FakeClock) -> None:
+    entry = await setup_boat(hass)
+    target = {"entity_id": eid(hass, "sensor", "alarm_level", entry)}
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(c.DOMAIN, "fix_drop", {**target, "minutes_earlier": 1}, blocking=True)
+    assert err.value.translation_key == "invalid_mode"
+    for _ in range(3):
+        await move(hass, clock, 90, 0, dt=10)
+    await hass.services.async_call(c.DOMAIN, "drop_anchor", target, blocking=True)
+    for data in ({}, {"minutes_earlier": 1, "time": dt_util.utcnow()}):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(c.DOMAIN, "fix_drop", {**target, **data}, blocking=True)
+        assert err.value.translation_key == "fix_drop_time_required"
+    for data in ({"minutes_earlier": 30}, {"time": dt_util.utcnow() + timedelta(minutes=1)}):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(c.DOMAIN, "fix_drop", {**target, **data}, blocking=True)
+        assert err.value.translation_key == "no_track_at_time"
+    response = await hass.services.async_call(
+        c.DOMAIN, "fix_drop", {**target, "minutes_earlier": 0.25}, blocking=True, return_response=True
+    )
+    assert response == {"shift_m": 0.0, "method": "track", "recomputed": False}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_track_window_stops_at_last_lift(hass: HomeAssistant, clock: FakeClock, hass_ws_client) -> None:
+    entry = await setup_boat(hass)
+    runtime = entry.runtime_data
+    target = {"entity_id": eid(hass, "sensor", "alarm_level", entry)}
+    for k in range(6):
+        await move(hass, clock, 90, 2 * k, dt=10)
+    await hass.services.async_call(c.DOMAIN, "drop_anchor", target, blocking=True)
+    await move(hass, clock, 90, 12, dt=10)
+    await hass.services.async_call(c.DOMAIN, "lift", {**target, "confirm": True}, blocking=True)
+    lift_ts = runtime.last_lift_ts
+    assert lift_ts == pytest.approx(dt_util.utcnow().timestamp())
+    for k in range(6):
+        await move(hass, clock, 0, 2 * k, dt=10)
+    await hass.services.async_call(c.DOMAIN, "drop_anchor", target, blocking=True)
+    client = await hass_ws_client(hass)
+    result = (await track_window(client, entry))["result"]
+    assert result["coverage"]["lift_limited"] is True
+    assert result["coverage"]["window_from_ts"] == pytest.approx(lift_ts)
+    assert result["points"] and all(p[0] >= lift_ts for p in result["points"])
+    assert result["suggested"] is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_track_window_requires_read_access(
+    hass: HomeAssistant, clock: FakeClock, hass_ws_client, hass_admin_user
+) -> None:
+    entry = await setup_boat(hass)
+    await hass.services.async_call(
+        c.DOMAIN, "drop_anchor", {"entity_id": eid(hass, "sensor", "alarm_level", entry)}, blocking=True
+    )
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({})
+    client = await hass_ws_client(hass)
+    msg = await track_window(client, entry)
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+    assert await hass.config_entries.async_unload(entry.entry_id)

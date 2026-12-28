@@ -21,6 +21,8 @@ TO_REDACT = {
     "drop_lon",
     "anchor_lat",
     "anchor_lon",
+    "set_lat",
+    "set_lon",
     "bow_lat",
     "bow_lon",
     "bearing_to_anchor",

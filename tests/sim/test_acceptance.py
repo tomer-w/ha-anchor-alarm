@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -73,7 +74,9 @@ async def _setup(hass: HomeAssistant, options: dict | None = None):
     return sim, main.runtime_data
 
 
-async def _run(hass: HomeAssistant, clock: FakeClock, sim, boat, scenario: str, speed: int = 1):
+async def _run(
+    hass: HomeAssistant, clock: FakeClock, sim, boat, scenario: str, speed: int = 1, times: list | None = None
+):
     history = []
     sim.scenario_origin = scenario_origin(scenario, ORIGIN)
     for frame in ScenarioEngine(scenario, sim.scenario_origin, speed).frames():
@@ -86,6 +89,8 @@ async def _run(hass: HomeAssistant, clock: FakeClock, sim, boat, scenario: str, 
         await hass.async_block_till_done()
         snap = boat.snapshot
         history.append((frame.phase, snap.level, list(snap.reasons), snap))
+        if times is not None:
+            times.append(dt_util.utcnow().timestamp())
     return history
 
 
@@ -225,6 +230,31 @@ async def test_marina_drift(hass: HomeAssistant, clock: FakeClock) -> None:
     assert boat.snapshot.mode == c.MODE_MARINA
     assert history[-1][1] == c.LEVEL_CRITICAL
     assert not any(s.wind_shift_alarm or s.awa_alarm for _p, _l, _r, s in history)
+
+
+async def test_late_drop_suggests_the_real_stop(hass: HomeAssistant, clock: FakeClock) -> None:
+    sim, boat = await _setup(hass)
+    times: list[float] = []
+    history = await _run(hass, clock, sim, boat, "late_drop", 60, times)
+    assert boat.snapshot.mode == c.MODE_ANCHORED
+    stop_ts = times[next(i for i, (phase, *_rest) in enumerate(history) if phase == "stop")]
+    session = boat.engine.session
+    assert haversine(ORIGIN[0], ORIGIN[1], session.anchor_lat, session.anchor_lon) > 20
+    payload = boat.track_window_payload()
+    suggested = payload["suggested"]
+    assert suggested is not None
+    assert abs(suggested["ts"] - stop_ts) <= 20
+    response = await hass.services.async_call(
+        c.DOMAIN,
+        "fix_drop",
+        {"entity_id": sim.bound_target(), "time": dt_util.utc_from_timestamp(suggested["ts"])},
+        blocking=True,
+        return_response=True,
+    )
+    assert response["shift_m"] >= 20
+    assert response["recomputed"] is True
+    assert haversine(ORIGIN[0], ORIGIN[1], session.anchor_lat, session.anchor_lon) < 5
+    assert session.rode == pytest.approx(25.7, abs=2)
 
 
 async def test_scenarios_need_a_watch_and_auto_bind_the_only_boat(

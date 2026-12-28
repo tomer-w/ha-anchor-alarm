@@ -74,6 +74,7 @@
               "gps_noise": "GPS noise / jumps",
               "drop_and_set": "Drop & set",
               "marina_drift": "Marina drift",
+              "late_drop": "Late drop (fix the anchor position)",
               "ais_anchorage": "AIS: anchorage",
               "ais_neighbour_drag": "AIS: neighbour dragging",
               "ais_passing": "AIS: passing boat",
@@ -123,7 +124,11 @@
               "unavailable": "Targets unavailable",
               "removed": "Targets removed",
               "crowded": "Crowded anchorage",
-              "showcase": "Showcase"
+              "showcase": "Showcase",
+              "approach": "Approaching the anchorage",
+              "stop": "Stopped",
+              "lie": "Lying to the anchor",
+              "lift": "Lifting anchor"
             }
           },
           "error": {
@@ -173,6 +178,7 @@
           "gps_noise": "GPS noise / jumps",
           "drop_and_set": "Drop & set",
           "marina_drift": "Marina drift",
+          "late_drop": "Late drop (fix the anchor position)",
           "ais_anchorage": "AIS: anchorage",
           "ais_neighbour_drag": "AIS: neighbour dragging",
           "ais_passing": "AIS: passing boat",

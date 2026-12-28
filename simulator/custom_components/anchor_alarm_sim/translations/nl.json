@@ -74,6 +74,7 @@
               "gps_noise": "GPS-ruis / sprongen",
               "drop_and_set": "Laten vallen & vastzetten",
               "marina_drift": "Drift in jachthaven",
+              "late_drop": "Te laat gemeld (ankerpositie corrigeren)",
               "ais_anchorage": "AIS: ankerplaats",
               "ais_neighbour_drag": "AIS: buur krabt",
               "ais_passing": "AIS: passerende boot",
@@ -123,7 +124,11 @@
               "unavailable": "Doelen niet beschikbaar",
               "removed": "Doelen verwijderd",
               "crowded": "Drukke ankerplaats",
-              "showcase": "Demo"
+              "showcase": "Demo",
+              "approach": "Ankerplaats naderen",
+              "stop": "Gestopt",
+              "lie": "Ligt voor anker",
+              "lift": "Anker ophalen"
             }
           },
           "error": {
@@ -173,6 +178,7 @@
           "gps_noise": "GPS-ruis / sprongen",
           "drop_and_set": "Laten vallen & vastzetten",
           "marina_drift": "Drift in jachthaven",
+          "late_drop": "Te laat gemeld (ankerpositie corrigeren)",
           "ais_anchorage": "AIS: ankerplaats",
           "ais_neighbour_drag": "AIS: buur krabt",
           "ais_passing": "AIS: passerende boot",

@@ -372,6 +372,7 @@ class WatchEngine:
         s.anchor_lat, s.anchor_lon = s.drop_lat, s.drop_lon
         s.set_bearing = initial_bearing(s.drop_lat, s.drop_lon, lat, lon)
         s.set_method = method
+        s.set_lat, s.set_lon = lat, lon
         s.set_utc = _iso(utc)
         s.armed_utc = s.set_utc
         s.position_critical = False
@@ -474,6 +475,38 @@ class WatchEngine:
         if radius is not None:
             s.radius_override = float(radius)
         self.geometry_changed()
+
+    def redrop(self, utc: datetime, lat: float, lon: float) -> tuple[float, bool]:
+        """Move the drop point to where the boat was at ``utc`` (the crew dropped earlier).
+
+        Returns ``(shift_m, recomputed)``: how far the anchor (or drop point) moved and, when
+        anchored, whether rode and scope were recomputed from the recorded set position. Alarm
+        state is kept; the normal confirmation rules judge the new geometry.
+        """
+        s = self.session
+        if s.mode not in (c.MODE_DROPPED, c.MODE_ANCHORED):
+            raise CommandError("invalid_mode", mode=s.mode)
+        if not valid_coordinate(lat, lon):
+            raise CommandError("invalid_coordinates")
+        recomputed = False
+        if s.mode == c.MODE_DROPPED:
+            shift = haversine(s.drop_lat, s.drop_lon, lat, lon)
+        else:
+            shift = haversine(s.anchor_lat, s.anchor_lon, lat, lon)
+            s.anchor_lat, s.anchor_lon = lat, lon
+            s.center_overridden = False
+            if s.set_lat is not None and s.set_lon is not None:
+                vertical = self._vertical()
+                s.horizontal = haversine(lat, lon, s.set_lat, s.set_lon)
+                s.rode = rode_length(s.horizontal, vertical)
+                s.scope = scope_ratio(s.rode, vertical)
+                s.set_bearing = initial_bearing(lat, lon, s.set_lat, s.set_lon)
+                recomputed = True
+        s.drop_lat, s.drop_lon = lat, lon
+        s.drop_utc = _iso(utc)
+        s.drop_method = "track"
+        self.geometry_changed()
+        return shift, recomputed
 
     def set_radius_override(self, value: float | None) -> None:
         """Set or clear (None/0) the session radius override."""

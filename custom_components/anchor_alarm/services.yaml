@@ -141,3 +141,24 @@ snooze_alarm:
           step: 1
           unit_of_measurement: min
           mode: box
+fix_drop:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: anchor_alarm
+    entity_id:
+      selector:
+        entity:
+          integration: anchor_alarm
+    time:
+      selector:
+        datetime:
+    minutes_earlier:
+      selector:
+        number:
+          min: 0
+          max: 120
+          step: 1
+          unit_of_measurement: min
+          mode: box

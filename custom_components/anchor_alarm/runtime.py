@@ -28,6 +28,7 @@ from homeassistant.util import dt as dt_util
 from . import const as c
 from .ais_watch import AisWatch
 from .engine import CommandError, WatchEngine
+from .estimate import detect_drop
 from .inputs import is_unitless, numeric_reading, tracker_position, tracker_sog
 from .magvar import VariationCache, async_get_model
 from .models import Session, Settings, Snapshot
@@ -135,6 +136,9 @@ class BoatRuntime:
         self.samples = SampleBuffer()
         self.track = RollingTrack(dt_util.utcnow().timestamp())
         self._tracked_seq = -1
+        # UTC timestamp of the last Lift (memory only): the time slider never reaches back into an
+        # earlier session's track. After a restart the rolling track starts afresh anyway.
+        self.last_lift_ts: float | None = None
         self.receiver_clock = ReceiverClock()
         self.stale_reports = 0
         self.notifier = NotificationDispatcher(hass, self)
@@ -929,6 +933,7 @@ class BoatRuntime:
         await self._after_lift(was_marina)
 
     async def _after_lift(self, was_marina: bool) -> None:
+        self.last_lift_ts = dt_util.utcnow().timestamp()
         self.notifier.stop_repeat()
         self._critical_episode = None
         self._end_snooze()
@@ -953,6 +958,102 @@ class BoatRuntime:
     async def async_rebaseline(self, context: Context | None = None) -> None:
         """Re-baseline wind reference."""
         await self._async_command(lambda: self.engine.rebaseline_wind(self.now(), dt_util.utcnow()), context)
+
+    # ------------------------------------------------------------------ fix the drop point
+    def fix_drop_window(self) -> tuple[float, float]:
+        """UTC bounds of the time slider: back 2 h (not past the last Lift) to the drop or set time."""
+        s = self.engine.session
+        if s.mode not in (c.MODE_DROPPED, c.MODE_ANCHORED):
+            raise CommandError("invalid_mode", mode=s.mode)
+        end_iso = s.drop_utc if s.mode == c.MODE_DROPPED else s.set_utc or s.drop_utc
+        end = datetime.fromisoformat(end_iso).timestamp() if end_iso else dt_util.utcnow().timestamp()
+        start = dt_util.utcnow().timestamp() - c.FIX_DROP_MAX_MINUTES * 60
+        if self.last_lift_ts is not None:
+            start = max(start, self.last_lift_ts)
+        return min(start, end), end
+
+    def _drop_ts(self) -> float | None:
+        drop = self.engine.session.drop_utc
+        return datetime.fromisoformat(drop).timestamp() if drop else None
+
+    def track_window_payload(self) -> dict[str, Any]:
+        """Time slider data for the map card. Holds coordinates: never log it."""
+        t0, t1 = self.fix_drop_window()
+        window = self.track_window(t0, t1)
+        suggestion, reason = detect_drop(window.points)
+        s = self.engine.session
+        lat, lon = (s.drop_lat, s.drop_lon) if s.mode == c.MODE_DROPPED else (s.anchor_lat, s.anchor_lon)
+        return {
+            "points": [[p.ts, p.lat, p.lon, p.flags] for p in window.points],
+            "coverage": {
+                **window.coverage,
+                "window_from_ts": t0,
+                "window_to_ts": t1,
+                "lift_limited": self.last_lift_ts is not None and t0 == self.last_lift_ts,
+            },
+            "suggested": (
+                {"ts": suggestion.ts, "lat": suggestion.lat, "lon": suggestion.lon, "reason": reason}
+                if suggestion is not None
+                else None
+            ),
+            "suggested_reason": reason,
+            "current_drop_ts": self._drop_ts(),
+            "current": {"lat": lat, "lon": lon} if lat is not None and lon is not None else None,
+        }
+
+    async def async_fix_drop(
+        self,
+        at: datetime | None = None,
+        minutes_earlier: float | None = None,
+        context: Context | None = None,
+    ) -> dict[str, Any]:
+        """Move the drop point to where the track was at an earlier time (the crew dropped earlier)."""
+        if (at is None) == (minutes_earlier is None):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="fix_drop_time_required"
+            )
+        try:
+            t0, t1 = self.fix_drop_window()
+        except CommandError as err:
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN,
+                translation_key=err.key,
+                translation_placeholders=err.placeholders,
+            ) from err
+        drop_ts = self._drop_ts()
+        if at is not None:
+            ts = dt_util.as_utc(at).timestamp()
+        else:
+            ts = (drop_ts if drop_ts is not None else t1) - float(minutes_earlier) * 60
+        point = self.track_window(t0, t1).position_at(ts) if t0 <= ts <= t1 else None
+        if point is None:
+            raise ServiceValidationError(translation_domain=c.DOMAIN, translation_key="no_track_at_time")
+        utc = datetime.fromtimestamp(ts, dt_util.UTC)
+
+        def apply() -> tuple[float, bool]:
+            result = self.engine.redrop(utc, point.lat, point.lon)
+            self._reset_trend_state()
+            return result
+
+        shift, recomputed = await self._async_command(apply, context)
+        earlier = round((drop_ts - ts) / 60, 1) if drop_ts is not None else None
+        self._trace_crew_action("fix_drop", shift_m=round(shift, 1), minutes_earlier=earlier)
+        return {"shift_m": round(shift, 1), "method": "track", "recomputed": recomputed}
+
+    def _reset_trend_state(self) -> None:
+        """Hook: the anchor point moved, so trend state measured from the old point is void."""
+
+    def _trace_crew_action(self, action: str, **fields: Any) -> None:
+        """Record a crew command in the decision trace (no coordinates)."""
+        decision = {
+            "time": dt_util.utcnow().isoformat(),
+            "event": "crew_action",
+            "trigger": "command",
+            "action": action,
+            **fields,
+        }
+        self._recent_decisions.append(decision)
+        _LOGGER.debug("Watch decision: %s", decision)
 
     # ------------------------------------------------------------------ snooze
     async def async_snooze(self, minutes: float | None = None) -> None:

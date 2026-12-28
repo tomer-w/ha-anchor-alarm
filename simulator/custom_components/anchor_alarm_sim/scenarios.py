@@ -25,6 +25,7 @@ SCENARIOS = [
     "gps_noise",
     "drop_and_set",
     "marina_drift",
+    "late_drop",
     "ais_anchorage",
     "ais_neighbour_drag",
     "ais_passing",
@@ -270,9 +271,59 @@ def build(scenario: str, speed: int) -> list[Phase]:
             ),
             Phase("outside", 10, _steady(distance=25.0, bearing=0.0, sog=0.0), realtime=True),
         ]
+    elif scenario == "late_drop":
+        phases = _late_drop_phases()
     else:
         phases = _anchored_prelude() + _ais_phases(scenario)
     return phases
+
+
+LATE_DROP_APPROACH_S = 180.0
+LATE_DROP_STOP_S = 30.0
+LATE_DROP_BACK_DOWN_S = 240.0
+LATE_DROP_DELAY_S = 600.0  # Drop is pressed 10 min after the anchor really went down
+
+
+def _late_drop_phases() -> list[Phase]:
+    """The crew drops at the origin but presses Drop 10 min later, 25 m downwind.
+
+    The approach and fall-back run in real time: the watch's track follows Home Assistant time,
+    and an accelerated approach would look like a GPS jump. Lift first so a previous session's
+    track is not offered (skipped when the watch is idle).
+    """
+    kn = 2.0
+    start = kn * KNOT * LATE_DROP_APPROACH_S
+    back = 25.0
+    lie = LATE_DROP_DELAY_S - LATE_DROP_STOP_S - LATE_DROP_BACK_DOWN_S
+
+    def approach(t: float, _rng: random.Random) -> dict[str, Any]:
+        return {"distance": max(0.0, start - kn * KNOT * t), "heading": WIND_FROM, "sog": kn}
+
+    def back_down(t: float, _rng: random.Random) -> dict[str, Any]:
+        frac = min(1.0, t / LATE_DROP_BACK_DOWN_S)
+        return {"distance": back * frac, "heading": WIND_FROM, "sog": back / LATE_DROP_BACK_DOWN_S / KNOT}
+
+    def swing(t: float, rng: random.Random) -> dict[str, Any]:
+        angle = 10.0 * math.sin(2 * math.pi * t / 120.0)
+        return {
+            "bearing": DOWNWIND + angle,
+            "distance": back,
+            "heading": WIND_FROM + angle,
+            "wind_dir": WIND_FROM + angle * 0.4,
+            "sog": abs(0.1 * math.cos(2 * math.pi * t / 120.0)),
+            "noise": (rng.gauss(0, 0.5), rng.gauss(0, 0.5)),
+        }
+
+    return [
+        Phase("lift", 1, _steady(distance=start, heading=WIND_FROM), actions=["lift"], one_shot=True),
+        Phase("approach", LATE_DROP_APPROACH_S, approach, realtime=True),
+        Phase("stop", LATE_DROP_STOP_S, _steady(distance=0.0, heading=WIND_FROM), realtime=True),
+        Phase("back_down", LATE_DROP_BACK_DOWN_S, back_down, realtime=True),
+        Phase("lie", lie, _steady(distance=back, heading=WIND_FROM), realtime=True),
+        Phase("drop", 1, _steady(distance=back, heading=WIND_FROM), actions=["drop"], one_shot=True),
+        Phase("swing", 600, swing),
+        Phase("set", 1, _steady(distance=back, heading=WIND_FROM), actions=["set"], one_shot=True),
+    ]
 
 
 def _lying(

@@ -74,6 +74,7 @@
               "gps_noise": "Bruit / sauts GPS",
               "drop_and_set": "Mouillage et accrochage",
               "marina_drift": "Dérive au port",
+              "late_drop": "Mouillage signalé en retard (corriger la position)",
               "ais_anchorage": "AIS : mouillage",
               "ais_neighbour_drag": "AIS : voisin qui dérape",
               "ais_passing": "AIS : bateau qui passe",
@@ -123,7 +124,11 @@
               "unavailable": "Cibles indisponibles",
               "removed": "Cibles supprimées",
               "crowded": "Mouillage encombré",
-              "showcase": "Démonstration"
+              "showcase": "Démonstration",
+              "approach": "Approche du mouillage",
+              "stop": "Arrêté",
+              "lie": "Évite au mouillage",
+              "lift": "Relevage de l'ancre"
             }
           },
           "error": {
@@ -173,6 +178,7 @@
           "gps_noise": "Bruit / sauts GPS",
           "drop_and_set": "Mouillage et accrochage",
           "marina_drift": "Dérive au port",
+          "late_drop": "Mouillage signalé en retard (corriger la position)",
           "ais_anchorage": "AIS : mouillage",
           "ais_neighbour_drag": "AIS : voisin qui dérape",
           "ais_passing": "AIS : bateau qui passe",

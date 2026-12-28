@@ -145,6 +145,9 @@
     },
     "snooze_alarm": {
       "service": "mdi:bell-sleep"
+    },
+    "fix_drop": {
+      "service": "mdi:map-clock"
     }
   }
 }

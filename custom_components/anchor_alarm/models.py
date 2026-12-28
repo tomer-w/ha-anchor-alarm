@@ -85,6 +85,8 @@ class Session:
     anchor_lon: float | None = None
     set_utc: str | None = None
     set_method: str | None = None
+    set_lat: float | None = None
+    set_lon: float | None = None
     horizontal: float | None = None
     rode: float | None = None
     scope: float | None = None

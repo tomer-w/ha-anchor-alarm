@@ -427,6 +427,8 @@ class SimRuntime:
                 self.warm_up_history()
                 continue
             state = self.hass.states.get(target)
+            if action == "lift" and (state is None or state.state == "idle"):
+                continue
             if action in ("drop", "marina") and state is not None and state.state not in ("idle",):
                 await self.hass.services.async_call(
                     MAIN_DOMAIN, "lift", {"entity_id": target, "confirm": True}, blocking=True

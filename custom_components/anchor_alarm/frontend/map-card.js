@@ -7,11 +7,13 @@ const [
   { LEVEL_COLORS, destination, gridSpacing, innerDisk, metersPerPixel, overlayPlacement, zoneOutline },
   { language, translate },
   AIS,
+  FIX,
 ] = await Promise.all([
   import(`./leaflet/leaflet.esm.min.js${VERSION_QUERY}`),
   import(`./geo.js${VERSION_QUERY}`),
   import(`./i18n.js${VERSION_QUERY}`),
   import(`./ais.js${VERSION_QUERY}`),
+  import(`./fixdrop.js${VERSION_QUERY}`),
 ]);
 
 const CSS_URL = new URL(`./leaflet/leaflet.css${VERSION_QUERY}`, import.meta.url).href;
@@ -28,6 +30,8 @@ const HEAT_MAX_PX = 40;
 const HEAT_CACHE_MAX_PX = 2048;
 const MAX_ZOOM = 19;
 const MODES = ["heatmap", "track", "both"];
+const FIX_MODES = ["dropped", "anchored"];
+const FIX_COLOR = "#e8590c";
 
 const STYLE = `
   :host { display: block; }
@@ -52,6 +56,17 @@ const STYLE = `
     gap: 8px; color: var(--secondary-text-color); background: var(--secondary-background-color, #eef2f5);
     pointer-events: none; transition: opacity 0.3s; }
   .loading.done { opacity: 0; }
+  .sheet { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; font-size: 13px;
+    border-top: 1px solid var(--divider-color, #ccc); }
+  .sheet[hidden] { display: none; }
+  .sheet .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .sheet .grow { flex: 1; }
+  .sheet input[type=range] { width: 100%; accent-color: ${FIX_COLOR}; }
+  .sheet button { font: inherit; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff);
+    color: var(--primary-text-color); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+  .sheet button.primary { background: ${FIX_COLOR}; border-color: transparent; color: #fff; }
+  .sheet button:disabled { opacity: 0.5; cursor: default; }
+  .sheet .note { color: var(--secondary-text-color); font-size: 12px; }
 `;
 
 export class AnchorZoneMap {
@@ -61,10 +76,15 @@ export class AnchorZoneMap {
     this.root.innerHTML = `<link rel="stylesheet" href="${CSS_URL}"><style>${STYLE}</style>
       <ha-card><div class="head"><span class="title"></span><span class="chip" hidden></span><span class="badge"></span></div>
       <div class="map"><canvas class="overlay"></canvas><div class="loading"></div></div>
-      <div class="bar"></div></ha-card>`;
+      <div class="sheet" hidden></div><div class="bar"></div></ha-card>`;
     this.mapEl = this.root.querySelector(".map");
     this.canvas = this.root.querySelector(".overlay");
     this.bar = this.root.querySelector(".bar");
+    this.sheet = this.root.querySelector(".sheet");
+    this.fix = null; // fix-drop sheet: {payload, range, index, busy, error}
+    this.onFixKey = (ev) => {
+      if (ev.key === "Escape" && this.fix) this.closeFix();
+    };
     this.titleEl = this.root.querySelector(".title");
     this.badgeEl = this.root.querySelector(".badge");
     this.chipEl = this.root.querySelector(".chip");
@@ -125,6 +145,7 @@ export class AnchorZoneMap {
       this.lang = lang;
       this.loadingEl.textContent = this.t("loading");
       this.renderBar();
+      if (this.fix) this.renderSheet();
     }
     const state = hass.states[this.config.entity];
     if (!state) {
@@ -176,6 +197,7 @@ export class AnchorZoneMap {
   disconnected() {
     clearInterval(this.poll);
     this.poll = null;
+    if (this.fix) this.closeFix();
   }
 
   startPolling() {
@@ -333,6 +355,7 @@ export class AnchorZoneMap {
         this.samples = [];
       }
       this.data = res;
+      if (this.fix && !FIX_MODES.includes(res.mode)) this.closeFix();
       outcome = "received";
     } catch (_err) {
       this.data = null;
@@ -482,6 +505,12 @@ export class AnchorZoneMap {
       }
     }
     const d = this.data;
+    if (d && FIX_MODES.includes(d.mode) && !this.fix) {
+      const fix = el("button", this.t("fixDrop"));
+      fix.dataset.act = "fix-drop";
+      fix.addEventListener("click", () => this.openFix());
+      nodes.push(fix);
+    }
     const info = el("span", "", "info");
     const add = (text, className) => {
       if (info.childNodes.length) info.append(" ");
@@ -575,6 +604,7 @@ export class AnchorZoneMap {
     if (ais) this.drawAisTargets(ctx);
     else this.aisPoints = [];
     if (d.anchor) this.drawAnchor(ctx, d.anchor);
+    if (this.fix && this.fix.payload) this.drawFix(ctx);
     if (d.bow) this.drawBoat(ctx, d.bow, color);
   }
 
@@ -1007,5 +1037,185 @@ export class AnchorZoneMap {
     ctx.fillText(`wind ${Math.round(from)}°`, 8, cy + 30);
     ctx.restore();
   }
-}
 
+  // ------------------------------------------------------------ fix-drop sheet
+  async openFix() {
+    const entryId = this.state && this.state.attributes.entry_id;
+    if (!entryId || this.fix) return;
+    const fix = { payload: null, range: null, index: 0, busy: true, error: null };
+    this.fix = fix;
+    document.addEventListener("keydown", this.onFixKey);
+    this.renderBar();
+    this.renderSheet();
+    try {
+      const payload = await this._hass.callWS({ type: "anchor_alarm/track_window", entry_id: entryId });
+      if (this.fix !== fix) return;
+      fix.payload = payload;
+      fix.range = FIX.sliderRange(payload);
+      // The slider opens on the current drop time: "no change".
+      fix.index = fix.range ? fix.range.count : 0;
+      if (!fix.range || !payload.points.length) fix.error = this.t("fixNoTrack");
+    } catch (err) {
+      if (this.fix !== fix) return;
+      fix.error = this.t("fixFailed", { error: (err && (err.message || err.code)) || "?" });
+    }
+    fix.busy = false;
+    this.renderSheet();
+    this.draw();
+  }
+
+  closeFix() {
+    this.fix = null;
+    document.removeEventListener("keydown", this.onFixKey);
+    this.sheet.hidden = true;
+    this.sheet.replaceChildren();
+    this.renderBar();
+    this.draw();
+  }
+
+  fixPosition() {
+    const f = this.fix;
+    if (!f || !f.payload || !f.range) return null;
+    return FIX.positionAt(f.payload.points, FIX.indexToTs(f.range, f.index));
+  }
+
+  async applyFix() {
+    const f = this.fix;
+    if (!f || !f.range || f.busy) return;
+    const ts = FIX.indexToTs(f.range, f.index);
+    f.busy = true;
+    f.error = null;
+    this.renderSheet();
+    try {
+      await this._hass.callService("anchor_alarm", "fix_drop", {
+        entity_id: this.config.entity,
+        time: new Date(ts * 1000).toISOString(),
+      });
+      if (this.fix === f) this.closeFix();
+      this.scheduleFetch(true);
+    } catch (err) {
+      if (this.fix !== f) return;
+      f.busy = false;
+      f.error = this.t("fixFailed", { error: (err && (err.message || err.code)) || "?" });
+      this.renderSheet();
+    }
+  }
+
+  renderSheet() {
+    // Built with DOM nodes and textContent, like the bar.
+    const f = this.fix;
+    if (!f) return;
+    const el = (tag, text, className) => {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    };
+    const nodes = [el("strong", this.t("fixTitle"))];
+    const cancel = el("button", this.t("fixCancel"));
+    cancel.dataset.act = "fix-cancel";
+    cancel.addEventListener("click", () => this.closeFix());
+    const row = el("div", "", "row");
+    const p = f.payload;
+    if (!p && f.busy) nodes.push(el("div", this.t("fixLoading"), "note"));
+    if (p && f.range && p.points.length) {
+      const slider = el("input", "", "grow");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = String(f.range.count);
+      slider.step = "1";
+      slider.value = String(f.index);
+      slider.disabled = f.busy;
+      const line = el("div");
+      const antenna = el("div", this.t("fixAntenna"), "note warn");
+      const apply = el("button", this.t("fixApply"), "primary");
+      apply.dataset.act = "fix-apply";
+      apply.addEventListener("click", () => this.applyFix());
+      const update = () => {
+        const ts = FIX.indexToTs(f.range, f.index);
+        const at = FIX.positionAt(p.points, ts);
+        const time = FIX.clockTime(ts);
+        if (at && p.current) {
+          const { distance, bearing } = FIX.offsetFrom(p.current, at);
+          line.textContent = this.t("fixAt", { time, distance: this.formatLength(distance), bearing });
+        } else {
+          line.textContent = this.t("fixNoPosition", { time });
+        }
+        antenna.hidden = !(at && at.antenna);
+        apply.disabled = f.busy || !at || f.index === f.range.count;
+      };
+      slider.addEventListener("input", () => {
+        f.index = Number(slider.value);
+        update();
+        this.draw();
+      });
+      const sliderRow = el("div", "", "row");
+      sliderRow.append(slider);
+      nodes.push(sliderRow, line, antenna);
+      const note = FIX.coverageNote(p.coverage);
+      if (note) nodes.push(el("div", this.t(note.key, { time: FIX.clockTime(note.ts) }), "note"));
+      if (this.data && this.data.mode === "anchored") nodes.push(el("div", this.t("fixRecalc"), "note"));
+      if (p.suggested) {
+        const chip = el("button", this.t("fixSuggested"));
+        chip.dataset.act = "fix-suggested";
+        chip.disabled = f.busy;
+        chip.addEventListener("click", () => {
+          f.index = FIX.tsToIndex(f.range, p.suggested.ts);
+          slider.value = String(f.index);
+          update();
+          this.draw();
+        });
+        row.append(chip);
+      }
+      row.append(el("span", "", "grow"), cancel, apply);
+      update();
+    } else {
+      row.append(el("span", "", "grow"), cancel);
+    }
+    nodes.push(row);
+    if (f.error) nodes.push(el("div", f.error, "warn"));
+    this.sheet.replaceChildren(...nodes);
+    this.sheet.hidden = false;
+  }
+
+  // The window track, a hollow "ghost" anchor at the slider time and a dashed line to the current anchor.
+  drawFix(ctx) {
+    const p = this.fix.payload;
+    ctx.save();
+    ctx.strokeStyle = FIX_COLOR;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    p.points.forEach((q, i) => {
+      const [x, y] = this.pt(q[1], q[2]);
+      if (i === 0 || q[3].includes("b")) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    const pos = this.fixPosition();
+    if (pos) {
+      const [gx, gy] = this.pt(pos.lat, pos.lon);
+      if (p.current) {
+        const [cx, cy] = this.pt(p.current.lat, p.current.lon);
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(gx, gy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 1;
+      ctx.strokeText("⚓", gx, gy);
+    }
+    ctx.restore();
+  }
+}

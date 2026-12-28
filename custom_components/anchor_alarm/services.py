@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import (
     config_validation as cv,
@@ -15,7 +15,7 @@ from homeassistant.helpers import (
 )
 import voluptuous as vol
 
-from .const import DOMAIN, SNOOZE_MAX_MIN
+from .const import DOMAIN, FIX_DROP_MAX_MINUTES, SNOOZE_MAX_MIN
 from .runtime import BoatRuntime
 
 ATTR_DEVICE_ID = "device_id"
@@ -43,6 +43,15 @@ SET_ANCHOR_SCHEMA = vol.Schema(
         vol.Optional("distance_m"): vol.All(vol.Coerce(float), vol.Range(min=0)),
         vol.Optional("radius_m"): vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False)),
         vol.Optional("reset_radius", default=False): cv.boolean,
+    }
+)
+FIX_DROP_SCHEMA = vol.Schema(
+    {
+        **TARGET,
+        vol.Optional("time"): cv.datetime,
+        vol.Optional("minutes_earlier"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=FIX_DROP_MAX_MINUTES)
+        ),
     }
 )
 
@@ -143,6 +152,15 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def snooze_alarm(call: ServiceCall) -> None:
         await (await _runtime(hass, call)).async_snooze(call.data.get("minutes"))
 
+    async def fix_drop(call: ServiceCall) -> ServiceResponse:
+        result = await (await _runtime(hass, call)).async_fix_drop(
+            call.data.get("time"), call.data.get("minutes_earlier"), call.context
+        )
+        return result if call.return_response else None
+
+    hass.services.async_register(
+        DOMAIN, "fix_drop", fix_drop, FIX_DROP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
     hass.services.async_register(DOMAIN, "snooze_alarm", snooze_alarm, SNOOZE_SCHEMA)
     hass.services.async_register(DOMAIN, "drop_anchor", drop_anchor, DROP_SCHEMA)
     hass.services.async_register(DOMAIN, "anchor_set", anchor_set, BASE_SCHEMA)

@@ -143,7 +143,8 @@
             "state": {
               "bow": "Bow (GPS plus offset)",
               "gps": "GPS position",
-              "manual": "Manual"
+              "manual": "Manual",
+              "track": "From the track"
             }
           },
           "set_method": {
@@ -886,6 +887,12 @@
     },
     "notify_ais_clear": {
       "message": "✅ AIS: no vessels are close any more."
+    },
+    "no_track_at_time": {
+      "message": "There is no track position at that time. Pick a time with GPS positions, between the last Lift (at most 2 hours ago) and the drop."
+    },
+    "fix_drop_time_required": {
+      "message": "Give exactly one of time or minutes_earlier."
     }
   },
   "services": {
@@ -1034,6 +1041,28 @@
         "minutes": {
           "name": "Minutes",
           "description": "How long to stay silent (default 15)."
+        }
+      }
+    },
+    "fix_drop": {
+      "name": "Fix drop position",
+      "description": "Move the drop point to where the boat was at an earlier time, from the recorded track (the anchor went down before Drop was pressed). When anchored, rode, scope and the alarm radius are recalculated.",
+      "fields": {
+        "device_id": {
+          "name": "Boat",
+          "description": "The boat device."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the boat."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When the anchor actually went down."
+        },
+        "minutes_earlier": {
+          "name": "Minutes earlier",
+          "description": "How many minutes before the recorded drop the anchor went down."
         }
       }
     }
