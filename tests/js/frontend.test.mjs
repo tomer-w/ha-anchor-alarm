@@ -32,6 +32,7 @@ import {
   historyLayers,
   fitExtent,
   fitPadding,
+  fitWhole,
   hitTest,
   spriteRadius,
   statusChip,
@@ -544,6 +545,22 @@ test("All boats framing covers hulls, swing circles and label room", () => {
   const phone = fitPadding([{ ...boat, name: "A VERY LONG SYNTHETIC VESSEL NAME" }], 360, 400);
   assert.ok(phone.bottomRight[0] <= 360 * 0.3, "a phone keeps most of its width");
   assert.deepEqual(fitPadding([], 360, 400).bottomRight, [28, 28]);
+});
+
+test("default fit takes in whole every boat that lands in view, not just the nearest", () => {
+  // Zone box around (36, -5); the nearest boat is fitted, CHARLIE sits inside that box with its
+  // circle reaching beyond it, and a far boat stays out.
+  const base = [[36.001, -5.001], [35.999, -4.999]];
+  const near = { lat: 36.0005, lon: -5, len: 12, circle: { lat: 36.0005, lon: -5, r: 20 } };
+  const charlie = { lat: 35.9992, lon: -5.0005, len: 12, circle: { lat: 35.9992, lon: -5.0005, r: 40 } };
+  const far = { lat: 36.02, lon: -5, len: 12 };
+  const { points, targets } = fitWhole(base, [near], [near, charlie, far]);
+  assert.deepEqual(targets, [near, charlie]);
+  const south = Math.min(...points.map((p) => p[0]));
+  assert.ok(south <= 35.9992 - 40 / 111320 + 1e-9, "the bottom of CHARLIE's circle is included");
+  assert.ok(Math.max(...points.map((p) => p[0])) < 36.01, "the far boat does not widen the view");
+  // Our boat outside the circle is a base point, so it is always in the fit.
+  assert.deepEqual(fitWhole([[36, -5], [36.01, -5.02]], [], []).points, [[36, -5], [36.01, -5.02]]);
 });
 
 test("AIS labels are drawn last, over a halo", () => {

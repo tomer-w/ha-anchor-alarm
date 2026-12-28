@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   STEP_S,
+  candidateAt,
   clockTime,
   coverageNote,
   indexToTs,
@@ -44,6 +45,22 @@ test("fix-drop slider maps to track bins like the backend: interpolate within 30
   assert.equal(positionAt([], 100), null);
   const dateline = positionAt([[0, 0, 179.9, ""], [10, 0, -179.9, ""]], 5);
   assert.ok(Math.abs(Math.abs(dateline.lon) - 180) < 1e-9);
+});
+
+test("fix-drop slider at the drop time shows the current anchor, even with no fix at that moment", () => {
+  const payload = {
+    coverage: { from_ts: 1000 },
+    current_drop_ts: 1100,
+    current: { lat: 10, lon: 20 },
+    points: [[1000, 9, 19, ""], [1010, 9.1, 19.1, ""]],
+  };
+  const range = sliderRange(payload);
+  assert.equal(positionAt(payload.points, indexToTs(range, range.count)), null);
+  assert.deepEqual(candidateAt(payload, range, range.count), {
+    ts: 1100, lat: 10, lon: 20, antenna: false, current: true,
+  });
+  assert.deepEqual(candidateAt(payload, range, 0), { ts: 1000, lat: 9, lon: 19, antenna: false });
+  assert.equal(candidateAt({ ...payload, current: null }, range, range.count), null);
 });
 
 test("fix-drop text gives distance and bearing from the current anchor", () => {

@@ -55,6 +55,16 @@ export function positionAt(points, ts) {
   };
 }
 
+// The anchor candidate for a slider step. The last step is the current drop time: the current
+// anchor itself (the track may have no fix at that exact moment), so nothing would change.
+export function candidateAt(payload, range, index) {
+  if (!payload || !range) return null;
+  if (index >= range.count && payload.current) {
+    return { ts: range.end, lat: payload.current.lat, lon: payload.current.lon, antenna: false, current: true };
+  }
+  return positionAt(payload.points, indexToTs(range, index));
+}
+
 export function initialBearing(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180;
   const p1 = lat1 * rad;

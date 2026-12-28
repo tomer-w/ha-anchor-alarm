@@ -71,6 +71,26 @@ export function fitExtent(targets) {
 }
 
 /**
+ * Points a fit must contain, and the boats it includes: `base` points (zone, own boat), the
+ * `targets` in whole, then any `shown` boat whose position lands inside that box, in whole too,
+ * so no boat on screen has its hull or circle cut off. Returns {points, targets}.
+ */
+export function fitWhole(base, targets, shown = [], passes = 3) {
+  const included = [...targets];
+  const points = [...base, ...fitExtent(targets)];
+  for (let pass = 0; pass < passes && points.length; pass++) {
+    const lats = points.map((p) => p[0]);
+    const lons = points.map((p) => p[1]);
+    const [s, n, w, e] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+    const inside = shown.filter((t) => !included.includes(t) && t.lat >= s && t.lat <= n && t.lon >= w && t.lon <= e);
+    if (!inside.length) break;
+    included.push(...inside);
+    points.push(...fitExtent(inside));
+  }
+  return { points, targets: included };
+}
+
+/**
  * Pixel padding around fitted boats: room for labels (drawn up and to the right of each boat)
  * plus a comfortable margin, capped to a share of the map so a phone keeps most of its width.
  * Returns {topLeft: [x, y], bottomRight: [x, y]}.

@@ -31,6 +31,10 @@ const HEAT_MAX_PX = 40;
 // The cached heat layer is used up to this size per side; beyond it, draw the visible part directly.
 const HEAT_CACHE_MAX_PX = 2048;
 const MAX_ZOOM = 19;
+// Fit padding for our own boat's marker and heading arrow (26 px ahead of the position).
+const OWN_MARKER_PAD_PX = 32;
+// A fitted view is kept while everything it must show stays this far inside the edges.
+const IN_VIEW_MARGIN_PX = 8;
 const MODES = ["heatmap", "track", "both"];
 const FIX_MODES = ["dropped", "anchored"];
 const FIX_COLOR = "#e8590c";
@@ -397,37 +401,66 @@ export class AnchorZoneMap {
     // With AIS shown, the default view also takes in the closest live neighbours.
     const nearby = this.ais && this.showAis ? AIS.fitTargets(this.ais.targets, (t) => this.aisAge(t)) : [];
     const key = `${this.sessionId}|${this.data.zone ? this.data.zone.radius : ""}|${nearby.length > 0}`;
-    if (!force && (this.fitted === key || this.userMoved)) return;
-    if (this.fitBounds(this.baseBounds(), nearby)) this.fitted = key;
+    if (!force && this.userMoved) return;
+    const area = this.fitArea(nearby);
+    // Same view as before: refit only once something that must be seen (our boat outside the
+    // circle, a neighbour's circle that appeared or grew) no longer fits.
+    if (!force && this.fitted === key && (!area || this.inView(area.bounds))) return;
+    if (this.fitBounds(area)) this.fitted = key;
   }
 
-  baseBounds() {
+  // Points the default view always contains: the zone with some room, and our boat.
+  basePoints() {
     const d = this.data;
+    const points = [];
     if (d.zone) {
       const r = d.zone.radius * 1.3;
       const c = [d.zone.latitude, d.zone.longitude];
-      return L.latLngBounds([destination(c[0], c[1], 0, r), destination(c[0], c[1], 180, r)]).extend(
-        L.latLngBounds([destination(c[0], c[1], 90, r), destination(c[0], c[1], 270, r)]),
-      );
+      for (const brg of [0, 90, 180, 270]) points.push(destination(c[0], c[1], brg, r));
     }
     if (d.bow) {
       const c = [d.bow.latitude, d.bow.longitude];
-      return L.latLngBounds([destination(c[0], c[1], 45, 80), destination(c[0], c[1], 225, 80)]);
+      // Our boat is always in view, also when it has left the circle.
+      if (d.zone) points.push(c);
+      else points.push(destination(c[0], c[1], 45, 80), destination(c[0], c[1], 225, 80));
     }
-    return null;
+    return points;
   }
 
-  fitBounds(bounds, targets) {
-    // Whole boats: hulls and swing circles, not just their positions.
-    for (const point of AIS.fitExtent(targets)) {
-      const p = L.latLng(point[0], point[1]);
-      bounds = bounds ? bounds.extend(p) : L.latLngBounds(p, p);
-    }
-    if (!bounds) return false;
+  // Bounds (and the boats they include) for a fit: see AIS.fitWhole.
+  fitArea(targets) {
+    const shown = this.ais && this.showAis ? this.ais.targets.filter((t) => AIS.targetOpacity(this.aisAge(t)) > 0) : [];
+    const { points, targets: included } = AIS.fitWhole(this.basePoints(), targets, shown);
+    if (!points.length) return null;
+    return { bounds: L.latLngBounds(points), targets: included };
+  }
+
+  fitPad(targets) {
     const size = this.map.getSize();
     const pad = targets.length ? AIS.fitPadding(targets, size.x, size.y) : { topLeft: [0, 0], bottomRight: [0, 0] };
+    // Room for our boat's marker and heading arrow at any edge.
+    const at = (v) => Math.max(v, OWN_MARKER_PAD_PX);
+    return {
+      topLeft: [at(pad.topLeft[0]), at(pad.topLeft[1])],
+      bottomRight: [at(pad.bottomRight[0]), at(pad.bottomRight[1])],
+    };
+  }
+
+  // True while the bounds sit inside the visible map, with a little room to spare.
+  inView(bounds) {
+    const size = this.map.getSize();
+    if (!size.x || !size.y) return true;
+    const nw = this.map.latLngToContainerPoint(bounds.getNorthWest());
+    const se = this.map.latLngToContainerPoint(bounds.getSouthEast());
+    const m = IN_VIEW_MARGIN_PX;
+    return nw.x >= m && nw.y >= m && se.x <= size.x - m && se.y <= size.y - m;
+  }
+
+  fitBounds(area) {
+    if (!area) return false;
+    const pad = this.fitPad(area.targets);
     this.programmatic(() =>
-      this.map.fitBounds(bounds, {
+      this.map.fitBounds(area.bounds, {
         animate: false,
         maxZoom: MAX_ZOOM,
         paddingTopLeft: pad.topLeft,
@@ -459,7 +492,7 @@ export class AnchorZoneMap {
   fitAllAis() {
     if (!this.map || !this.data || !this.ais) return;
     const shown = this.ais.targets.filter((t) => AIS.targetOpacity(this.aisAge(t)) > 0);
-    this.fitBounds(this.baseBounds(), shown);
+    this.fitBounds(this.fitArea(shown));
     this.draw();
   }
 
@@ -1129,7 +1162,7 @@ export class AnchorZoneMap {
   fixPosition() {
     const f = this.fix;
     if (!f || !f.payload || !f.range) return null;
-    return FIX.positionAt(f.payload.points, FIX.indexToTs(f.range, f.index));
+    return FIX.candidateAt(f.payload, f.range, f.index);
   }
 
   async applyFix() {
@@ -1186,9 +1219,11 @@ export class AnchorZoneMap {
       apply.addEventListener("click", () => this.applyFix());
       const update = () => {
         const ts = FIX.indexToTs(f.range, f.index);
-        const at = FIX.positionAt(p.points, ts);
+        const at = FIX.candidateAt(p, f.range, f.index);
         const time = FIX.clockTime(ts);
-        if (at && p.current) {
+        if (at && at.current) {
+          line.textContent = this.t("fixCurrent", { time });
+        } else if (at && p.current) {
           const { distance, bearing } = FIX.offsetFrom(p.current, at);
           line.textContent = this.t("fixAt", { time, distance: this.formatLength(distance), bearing });
         } else {
