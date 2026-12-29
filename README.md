@@ -1,5 +1,9 @@
 <h1><img src="custom_components/anchor_alarm/brand/icon.png" alt="" width="48" height="48"> Smart Anchor Alarm for Home Assistant</h1>
 
+<!-- ha-marketplace:exclude-start -->
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/) [![Home Assistant 2026.12+](https://img.shields.io/badge/Home_Assistant-2026.12%2B-blue.svg)](https://www.home-assistant.io/) [![Latest release](https://img.shields.io/github/v/release/tomer-w/ha-anchor-alarm)](https://github.com/tomer-w/ha-anchor-alarm/releases/latest) [![Downloads](https://img.shields.io/github/downloads/tomer-w/ha-anchor-alarm/total)](https://github.com/tomer-w/ha-anchor-alarm/releases) [![CI](https://github.com/tomer-w/ha-anchor-alarm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tomer-w/ha-anchor-alarm/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/tomer-w/ha-anchor-alarm)](LICENSE) [![Commit activity](https://img.shields.io/github/commit-activity/m/tomer-w/ha-anchor-alarm)](https://github.com/tomer-w/ha-anchor-alarm/commits/main)
+<!-- ha-marketplace:exclude-end -->
+
 **See where your boat is swinging, and get an alert when it strays.**
 
 Smart Anchor Alarm turns a GPS tracker into an anchor watch. See your boat, anchor, and safe zone on a live map. Start with GPS alone, or add depth, wind, speed, and heading for more context. No Signal K server required.
