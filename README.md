@@ -24,8 +24,10 @@ Smart Anchor Alarm turns a GPS tracker into an anchor watch. See your boat, anch
 
 ### Install through Home Assistant Marketplace
 
-1. [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=tomer-w&repository=ha-anchor-alarm&category=integration)
-2. If prompted, add it as a custom repository. Select **Install** to start the integration setup.
+Smart Anchor Alarm is in the HACS default list.
+
+1. Select [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=tomer-w&repository=ha-anchor-alarm&category=integration), or search for **Smart Anchor Alarm** in HACS (the Marketplace).
+2. Select **Download** (**Install** in the Marketplace), then restart Home Assistant.
 
 ### Manual installation (alternative)
 
@@ -179,6 +181,8 @@ AIS integrations write many position updates. To keep your database small, exclu
 ## Simulator
 
 Use a dedicated **Test Boat** to practice the drop/set workflow, check alerts, or see what a GPS outage looks like.
+
+The simulator isn't in HACS. Install it from the release ZIP or by copying its folder:
 
 1. Download [`anchor_alarm_sim.zip`](https://github.com/tomer-w/ha-anchor-alarm/releases/latest/download/anchor_alarm_sim.zip) from the [latest release](https://github.com/tomer-w/ha-anchor-alarm/releases/latest) and extract it into your Home Assistant configuration directory. From a checkout, you can instead copy [`simulator/custom_components/anchor_alarm_sim`](simulator/custom_components/anchor_alarm_sim) into `config/custom_components`. Either way, the result is `config/custom_components/anchor_alarm_sim/manifest.json`.
 2. Restart Home Assistant. Add **Smart Anchor Alarm Simulator** and choose a starting position. Add a separate Smart Anchor Alarm entry using the simulator's tracker and any desired simulated instruments.
