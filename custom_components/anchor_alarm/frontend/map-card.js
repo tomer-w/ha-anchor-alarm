@@ -9,6 +9,7 @@ const [
   AIS,
   FIX,
   EST,
+  { CardTimers },
 ] = await Promise.all([
   import(`./leaflet/leaflet.esm.min.js${VERSION_QUERY}`),
   import(`./geo.js${VERSION_QUERY}`),
@@ -16,6 +17,7 @@ const [
   import(`./ais.js${VERSION_QUERY}`),
   import(`./fixdrop.js${VERSION_QUERY}`),
   import(`./estimate.js${VERSION_QUERY}`),
+  import(`./lifecycle.js${VERSION_QUERY}`),
 ]);
 
 const CSS_URL = new URL(`./leaflet/leaflet.css${VERSION_QUERY}`, import.meta.url).href;
@@ -114,6 +116,13 @@ export class AnchorZoneMap {
     this.aisPoints = [];
     this.selectedAis = null;
     this.showAis = true;
+    this.isOn = false; // on the page (between connected() and disconnected())
+    this.timers = new CardTimers({
+      poll: () => this.scheduleFetch(true),
+      refreshToken: () => this.refreshToken(),
+      pollMs: POLL_MS,
+      tokenMs: TOKEN_REFRESH_MS,
+    });
     this.renderBar();
   }
 
@@ -202,19 +211,36 @@ export class AnchorZoneMap {
   }
 
   connected() {
-    if (this.map) setTimeout(() => this.map.invalidateSize(), 0);
-    this.startPolling();
+    this.isOn = true;
+    this.timers.connect();
+    if (this.map) {
+      this.resizeObserver.observe(this.mapEl);
+      setTimeout(() => {
+        if (this.isOn && this.map) this.programmatic(() => this.map.invalidateSize());
+      }, 0);
+      this.draw();
+    }
+    // Catch up on what changed while the card was off the page.
+    if (this.state) this.scheduleFetch(true);
   }
 
+  // Off the page: no polling, token renewal, pending fetch, frame or resize callback stays
+  // behind. The Leaflet map itself is kept (it holds no timers or window listeners) so coming
+  // back to the view is instant.
   disconnected() {
-    clearInterval(this.poll);
-    this.poll = null;
+    this.isOn = false;
+    this.timers.disconnect();
+    if (this.pendingTimer) {
+      clearTimeout(this.pendingTimer);
+      this.pendingTimer = null;
+      this.pending = null;
+    }
+    this.again = false;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+    if (this.resizeObserver) this.resizeObserver.disconnect();
     if (this.fix) this.closeFix();
     if (this.est) this.closeEstimate();
-  }
-
-  startPolling() {
-    if (!this.poll) this.poll = setInterval(() => this.scheduleFetch(true), POLL_MS);
   }
 
   initMap(center) {
@@ -224,6 +250,8 @@ export class AnchorZoneMap {
     // the tiles, where every heat sample becomes a huge sprite.
     this.map = L.map(this.mapEl, {
       zoomControl: true, attributionControl: true, zoomSnap: 0.25, maxZoom: MAX_ZOOM, minZoom: 2,
+      // Our ResizeObserver handles size changes; no window listener keeps a detached map alive.
+      trackResize: false,
     });
     this.programmatic(() => this.map.setView(center || [0, 0], center ? 17 : 2));
     // The overlay lives in its own pane inside the map pane, under the popup pane (700), so popups
@@ -248,7 +276,7 @@ export class AnchorZoneMap {
       if (!this.fitting) this.userMoved = true;
     });
     this.map.on("click", (ev) => this.selectAisAt(ev.containerPoint));
-    new ResizeObserver((entries) => {
+    this.resizeObserver = new ResizeObserver((entries) => {
       const box = entries[entries.length - 1].contentRect;
       const size = `${Math.round(box.width)}x${Math.round(box.height)}`;
       // Only a real size change matters: refitting on every callback can loop during layout.
@@ -259,11 +287,11 @@ export class AnchorZoneMap {
       // lands on zoom 0), so refit unless the user has panned/zoomed.
       if (!this.userMoved && box.width > 0 && box.height > 0) this.fitView(true);
       this.draw();
-    }).observe(this.mapEl);
+    });
+    if (this.isOn) this.resizeObserver.observe(this.mapEl);
     // Never hide the zone behind a slow basemap/token request for long.
     setTimeout(() => this.hideLoading(), 2500);
     this.initTiles();
-    this.startPolling();
     console.debug("[anchor_alarm] Map initialized", {
       ms: Math.round(performance.now() - started), hasCenter: Boolean(center),
     });
@@ -304,18 +332,7 @@ export class AnchorZoneMap {
           this.draw();
         }
       });
-      clearInterval(this.tokenTimer);
-      this.tokenTimer = setInterval(async () => {
-        const refreshStarted = performance.now();
-        try {
-          const res = await this._hass.callWS({ type: "map_tiles/access_token" });
-          this.tiles.options.token = res.token;
-          this.tiles.redraw();
-          console.debug("[anchor_alarm] Basemap refreshed", { ms: Math.round(performance.now() - refreshStarted) });
-        } catch (_err) {
-          console.debug("[anchor_alarm] Basemap refresh failed; keeping previous token");
-        }
-      }, TOKEN_REFRESH_MS);
+      this.timers.tokenReceived();
     } catch (_err) {
       console.debug("[anchor_alarm] Basemap setup failed", { ms: Math.round(performance.now() - started) });
       this.tilesOk = false;
@@ -325,11 +342,25 @@ export class AnchorZoneMap {
     }
   }
 
+  // Renew the tile token (CardTimers calls this while the card is on the page).
+  async refreshToken() {
+    const started = performance.now();
+    try {
+      const res = await this._hass.callWS({ type: "map_tiles/access_token" });
+      this.tiles.options.token = res.token;
+      this.tiles.redraw();
+      console.debug("[anchor_alarm] Basemap refreshed", { ms: Math.round(performance.now() - started) });
+    } catch (_err) {
+      console.debug("[anchor_alarm] Basemap refresh failed; keeping previous token");
+    }
+  }
+
   hideLoading() {
     if (this.loadingEl) this.loadingEl.classList.add("done");
   }
 
   scheduleFetch(force) {
+    if (!this.isOn) return;
     const now = Date.now();
     if (!force && now - this.lastFetch < POLL_MS) return;
     if (this.pending) {
@@ -337,10 +368,11 @@ export class AnchorZoneMap {
       return;
     }
     const wait = Math.max(0, FETCH_MIN_INTERVAL_MS - (now - this.lastFetch));
-    this.pending = setTimeout(() => this.fetch(), wait);
+    this.pending = this.pendingTimer = setTimeout(() => this.fetch(), wait);
   }
 
   async fetch() {
+    this.pendingTimer = null;
     const started = performance.now();
     this.lastFetch = Date.now();
     const entryId = this.state && this.state.attributes.entry_id;
