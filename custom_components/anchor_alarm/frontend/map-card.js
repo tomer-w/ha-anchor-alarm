@@ -342,7 +342,8 @@ export class AnchorZoneMap {
     }
   }
 
-  // Renew the tile token (CardTimers calls this while the card is on the page).
+  // Renew the tile token (CardTimers calls this while the card is on the page; a failure rejects
+  // so the old token's age is kept and the renewal is retried).
   async refreshToken() {
     const started = performance.now();
     try {
@@ -350,8 +351,9 @@ export class AnchorZoneMap {
       this.tiles.options.token = res.token;
       this.tiles.redraw();
       console.debug("[anchor_alarm] Basemap refreshed", { ms: Math.round(performance.now() - started) });
-    } catch (_err) {
+    } catch (err) {
       console.debug("[anchor_alarm] Basemap refresh failed; keeping previous token");
+      throw err;
     }
   }
 

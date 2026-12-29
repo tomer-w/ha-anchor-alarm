@@ -129,6 +129,39 @@ test("a failed renewal keeps trying a period later, and a disconnect mid-renewal
   assert.equal(timers.active, false);
 });
 
+test("a failed renewal never counts as a fresh token: reconnecting renews the stale token at once", async () => {
+  const fake = fakeClock();
+  let tries = 0;
+  let fail = true;
+  const timers = new CardTimers({
+    poll: () => {},
+    refreshToken: async () => {
+      tries++;
+      if (fail) throw new Error("offline");
+    },
+    pollMs: POLL,
+    tokenMs: TOKEN,
+    now: fake.now,
+    clock: fake.clock,
+  });
+  timers.connect();
+  timers.tokenReceived();
+  await fake.advance(TOKEN);
+  assert.equal(tries, 1);
+  assert.equal(timers.tokenAt, 0, "the last good token's time is kept");
+  timers.disconnect();
+  await fake.advance(60 * 1000);
+  fail = false;
+  timers.connect();
+  await fake.advance(0);
+  assert.equal(tries, 2, "retried at once, not a new 20 minutes after the failure");
+  assert.equal(timers.tokenAt, TOKEN + 60 * 1000);
+  await fake.advance(TOKEN - 1);
+  assert.equal(tries, 2);
+  await fake.advance(1);
+  assert.equal(tries, 3);
+});
+
 test("the map card hands its poll and token renewal to CardTimers and stops them on disconnect", () => {
   const src = readFileSync(new URL("../../custom_components/anchor_alarm/frontend/map-card.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /setInterval\(/, "no timer of its own outside CardTimers");

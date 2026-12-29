@@ -7,23 +7,26 @@ export class CardTimers {
   /**
    * @param {object} opts
    * @param {() => void} opts.poll - called every pollMs while connected
-   * @param {() => Promise<unknown>} opts.refreshToken - renews the tile token (errors are ignored)
+   * @param {() => Promise<unknown>} opts.refreshToken - renews the tile token; rejects on failure
    * @param {number} opts.pollMs
    * @param {number} opts.tokenMs - token renewal period
+   * @param {number} [opts.retryMs] - wait after a failed renewal while connected (default tokenMs)
    * @param {() => number} [opts.now]
    * @param {object} [opts.clock] - setInterval/clearInterval/setTimeout/clearTimeout (tests)
    */
-  constructor({ poll, refreshToken, pollMs, tokenMs, now = () => Date.now(), clock = globalThis }) {
+  constructor({ poll, refreshToken, pollMs, tokenMs, retryMs = tokenMs, now = () => Date.now(), clock = globalThis }) {
     this.pollFn = poll;
     this.refreshFn = refreshToken;
     this.pollMs = pollMs;
     this.tokenMs = tokenMs;
+    this.retryMs = retryMs;
     this.now = now;
     this.clock = clock;
     this.connected = false;
     this.pollTimer = null;
     this.tokenTimer = null;
-    this.tokenAt = null; // when the current token was received; null before the first one
+    this.tokenAt = null; // when the last successful token was received; null before the first one
+    this.retryAt = null; // next attempt after a failed renewal (the token is then already stale)
     this.refreshing = false;
   }
 
@@ -35,6 +38,8 @@ export class CardTimers {
   connect() {
     this.connected = true;
     if (this.pollTimer === null) this.pollTimer = this.clock.setInterval(() => this.pollFn(), this.pollMs);
+    // A renewal failed before we left: the token is stale, so try again at once.
+    if (this.retryAt !== null) this.retryAt = this.now();
     this.scheduleToken();
   }
 
@@ -45,9 +50,10 @@ export class CardTimers {
     this.clearToken();
   }
 
-  /** A token was just received (the first one, or a renewal made elsewhere). */
+  /** A token was just received (the first one, or a successful renewal). */
   tokenReceived() {
     this.tokenAt = this.now();
+    this.retryAt = null;
     this.scheduleToken();
   }
 
@@ -56,26 +62,35 @@ export class CardTimers {
     this.tokenTimer = null;
   }
 
-  // Renew when the token is tokenMs old: at once if that time passed while disconnected.
+  // Renew when the token is tokenMs old (at once if that passed while disconnected), or at the
+  // retry time after a failed renewal.
   scheduleToken() {
     this.clearToken();
     if (!this.connected || this.tokenAt === null || this.refreshing) return;
-    const delay = Math.max(0, this.tokenAt + this.tokenMs - this.now());
+    const due = this.retryAt ?? this.tokenAt + this.tokenMs;
     this.tokenTimer = this.clock.setTimeout(() => {
       this.tokenTimer = null;
       this.renew();
-    }, delay);
+    }, Math.max(0, due - this.now()));
   }
 
   async renew() {
     this.refreshing = true;
+    let ok = false;
     try {
       await this.refreshFn();
+      ok = true;
     } catch (_err) {
-      // Keep the previous token and try again a period later.
+      // Keep the previous token (and its age); try again later.
     } finally {
       this.refreshing = false;
     }
-    this.tokenReceived();
+    if (ok) {
+      this.retryAt = null;
+      this.tokenReceived();
+    } else {
+      this.retryAt = this.now() + this.retryMs;
+      this.scheduleToken();
+    }
   }
 }
