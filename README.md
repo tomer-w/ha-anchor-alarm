@@ -45,13 +45,22 @@ For the companion integration, follow the [simulator installation steps](#simula
 ### Configure your watch
 
 1. If the setup form hasn't opened, go to **Settings → Devices & services → Add integration** and choose **Smart Anchor Alarm**.
-2. Give the watch a name, such as **My boat**, and choose its GPS tracker. AIS targets (other vessels) are not offered, and a tracker that declares itself your own ship (`vessel_role: own_ship`, as ha-nmea2000's GPS trackers do) is pre-selected when it is the only one. Add any optional instruments and notification targets. Create a separate entry for each boat; change inputs and thresholds later under **Configure**.
+2. Give the watch a name, such as **My boat**, and choose its GPS tracker. AIS targets (other vessels) are not offered, and a tracker that declares itself your own ship (`vessel_role: own_ship`, as ha-nmea2000's GPS trackers do) is pre-selected when it is the only one. If no tracker declares that, the only non-AIS tracker that reports a fix time (`last_fix_at`) is pre-selected instead. Add any optional instruments and notification targets. Create a separate entry for each boat; change inputs and thresholds later under **Configure**.
 3. Hard-reload the browser (**Ctrl+Shift+R**, or **Cmd+Shift+R** on Mac) so it loads the new dashboard; in the Companion app, use **Settings → Companion app → Debugging → Reset frontend cache**. Without this, **Anchor Watch** is missing from the Community dashboards list.
 4. Open your dashboards, then select **Add dashboard → Community dashboards → Anchor Watch → Create** (the name and icon are filled in; see [Dashboards](#dashboards)):
 
    [![Open your Home Assistant instance and show your dashboards.](https://my.home-assistant.io/badges/lovelace_dashboards.svg)](https://my.home-assistant.io/redirect/lovelace_dashboards/)
 
 5. Run the **Test notification** action before relying on alerts.
+
+### Using with Signal K
+
+Signal K is optional, but its official Home Assistant integration, [signalk-ha](https://github.com/SignalK/signalk-ha), works as the data source from **v5.0.0**:
+
+- **GPS:** choose signalk-ha's **Position** device tracker; it's pre-selected when it's your only tracker with a fix time. Its `last_fix_at` attribute is the receiver's fix time, so GPS stale and lost alarms follow the GPS itself rather than how often Home Assistant is updated.
+- **Depth:** choose the **below surface** depth sensor. Depth below the transducer or below the keel would understate the water depth and make the suggested rode too short.
+- **Wind, speed over ground and heading:** pick signalk-ha's sensors as usual.
+- **AIS:** signalk-ha doesn't publish AIS targets yet, so **AIS nearby vessels** stays empty.
 
 ## Run a watch
 
