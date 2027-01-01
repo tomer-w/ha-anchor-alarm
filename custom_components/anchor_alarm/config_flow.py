@@ -150,17 +150,21 @@ def _tracker_selector(hass: HomeAssistant, keep: str | None = None) -> selector.
 
 
 def _own_ship_default(hass: HomeAssistant) -> str | None:
-    """The tracker to pre-select: the only one that declares itself our own ship, if any.
+    """The tracker to pre-select, if one is clearly our own ship.
 
-    With several (ha-nmea2000 creates one per position PGN), prefer the only one that reports
-    ``last_fix_at``: the full GNSS fix (PGN 129029) rather than the rapid position update.
+    Trackers that declare ``vessel_role: own_ship`` come first. With several (ha-nmea2000 creates
+    one per position PGN), prefer the only one that reports ``last_fix_at``: the full GNSS fix
+    (PGN 129029) rather than the rapid position update. When none declares a role, pre-select the
+    only non-AIS tracker that reports ``last_fix_at`` (for example signalk-ha's own-vessel Position).
     """
-    own = [
-        s for s in hass.states.async_all("device_tracker") if s.attributes.get("vessel_role") == "own_ship"
-    ]
-    if len(own) > 1:
-        own = [s for s in own if s.attributes.get("last_fix_at")]
-    return own[0].entity_id if len(own) == 1 else None
+    trackers = hass.states.async_all("device_tracker")
+    own = [s for s in trackers if s.attributes.get("vessel_role") == "own_ship"]
+    if own:
+        if len(own) > 1:
+            own = [s for s in own if s.attributes.get("last_fix_at")]
+        return own[0].entity_id if len(own) == 1 else None
+    fixed = [s for s in trackers if s.attributes.get("last_fix_at") and not is_ais_tracker(s.attributes)]
+    return fixed[0].entity_id if len(fixed) == 1 else None
 
 
 def _clean(data: dict[str, Any]) -> dict[str, Any]:

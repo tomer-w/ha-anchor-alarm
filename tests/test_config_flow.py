@@ -79,6 +79,37 @@ async def test_user_flow_tracker_picker_skips_ais_and_preselects_own_ship(hass: 
     assert field.default() == fix
 
 
+async def _tracker_default(hass: HomeAssistant):
+    result = await hass.config_entries.flow.async_init(
+        c.DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    field = next(k for k in result["data_schema"].schema if k == c.CONF_TRACKER)
+    return None if field.default is vol.UNDEFINED else field.default()
+
+
+async def test_user_flow_preselects_the_only_tracker_with_a_fix_time(hass: HomeAssistant) -> None:
+    # signalk-ha's own-vessel Position tracker: last_fix_at but no vessel_role.
+    fix_time = {"latitude": 36, "longitude": -5, "last_fix_at": "2026-12-31T09:00:00+00:00"}
+    hass.states.async_set("device_tracker.phone", "home", {"latitude": 36, "longitude": -5})
+    hass.states.async_set(
+        "device_tracker.sim_ais_1",
+        "not_home",
+        {**fix_time, "vessel_role": "ais_target", "mmsi": "999000001"},
+    )
+    hass.states.async_set("device_tracker.boat_position", "not_home", fix_time)
+    assert await _tracker_default(hass) == "device_tracker.boat_position"
+
+    # Two such trackers: nothing is guessed.
+    hass.states.async_set("device_tracker.second_position", "not_home", fix_time)
+    assert await _tracker_default(hass) is None
+
+    # A tracker that declares itself our own ship still wins.
+    hass.states.async_set(
+        "device_tracker.own", "not_home", {"latitude": 36, "longitude": -5, "vessel_role": "own_ship"}
+    )
+    assert await _tracker_default(hass) == "device_tracker.own"
+
+
 async def test_user_flow_rejects_presence_tracker(hass: HomeAssistant) -> None:
     hass.states.async_set("device_tracker.router", "home", {"source_type": "router"})
     result = await hass.config_entries.flow.async_init(

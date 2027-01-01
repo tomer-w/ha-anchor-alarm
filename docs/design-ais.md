@@ -48,7 +48,7 @@ The contract the adapter accepts follows the ha-nmea2000 AIS trackers (one `devi
 
 `AisTarget` holds `entity_id, mmsi, lat, lon, last_seen, sog, cog, heading, name, ship_type, ais_class, nav_status, length, beam`.
 
-**Own-ship picker.** The setup and reconfigure forms leave `ais_target` trackers out of the GPS tracker list (a busy harbour can have hundreds) and pre-select the tracker that declares `vessel_role: own_ship` when there is exactly one.
+**Own-ship picker.** The setup and reconfigure forms leave `ais_target` trackers out of the GPS tracker list (a busy harbour can have hundreds) and pre-select the tracker that declares `vessel_role: own_ship` when there is exactly one (with several, the only one that reports `last_fix_at`). When no tracker declares a role, they pre-select the only non-AIS tracker that reports `last_fix_at`, such as signalk-ha's own-vessel Position tracker.
 
 **Own-ship exclusion.** Never treat as a target:
 - the watch's own tracker;
